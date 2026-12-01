@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+  <title>校園訊息通知</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- 缺少設定檔 -->
+  <section id="view-config" class="center-view" hidden>
+    <div class="center-card">
+      <h1>尚未完成設定</h1>
+      <p>找不到 <code>config.json</code>，或內容不完整。</p>
+      <p>請管理者依照說明文件填入 <code>gasUrl</code>、<code>googleClientId</code>、<code>googleClientSecret</code>，
+        放在程式安裝資料夾中，再重新開啟程式。</p>
+    </div>
+  </section>
+
+  <!-- 登入 -->
+  <section id="view-login" class="center-view" hidden>
+    <div class="center-card">
+      <div class="logo">📢</div>
+      <h1>校園訊息通知</h1>
+      <p class="muted">使用學校或個人 Google 帳號登入。<br>第一次登入後，需等待管理者核准。</p>
+      <button id="btn-signin" class="btn primary big">使用 Google 帳號登入</button>
+      <p id="login-msg" class="muted small"></p>
+    </div>
+  </section>
+
+  <!-- 等待核准 / 已停用 -->
+  <section id="view-pending" class="center-view" hidden>
+    <div class="center-card">
+      <div class="logo">⏳</div>
+      <h1 id="pending-title">等待管理者核准</h1>
+      <p id="pending-text" class="muted"></p>
+      <p class="muted small">核准後會自動開始接收訊息，不需要重新開啟程式。</p>
+      <div class="row gap center">
+        <button id="btn-pending-refresh" class="btn">重新檢查</button>
+        <button id="btn-pending-signout" class="btn ghost">改用其他帳號</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 主畫面 -->
+  <section id="view-app" hidden>
+    <nav class="sidebar">
+      <div class="brand">📢 校園訊息</div>
+      <button class="tab active" data-tab="inbox">收件匣 <span id="badge-unread" class="badge" hidden></span></button>
+      <button class="tab" data-tab="deleted">已刪除</button>
+      <button class="tab" data-tab="compose" data-role="poster">發送訊息</button>
+      <button class="tab" data-tab="settings">設定</button>
+      <button class="tab" data-tab="admin" data-role="admin">管理</button>
+      <div class="sidebar-foot">
+        <div id="me-name" class="me-name"></div>
+        <div id="me-role" class="muted small"></div>
+        <div id="conn" class="small"></div>
+      </div>
+    </nav>
+
+    <main class="content">
+      <!-- 收件匣 -->
+      <div class="panel" id="tab-inbox">
+        <header class="panel-head">
+          <h2>收件匣</h2>
+          <div class="row gap">
+            <span id="quiet-flag" class="chip quiet" hidden>🔕 靜音時段中</span>
+            <button id="btn-readall" class="btn small">全部標為已讀</button>
+            <button id="btn-refresh" class="btn small">重新整理</button>
+          </div>
+        </header>
+        <div id="inbox-list" class="list"></div>
+      </div>
+
+      <!-- 已刪除 -->
+      <div class="panel" id="tab-deleted" hidden>
+        <header class="panel-head">
+          <h2>已刪除 <span class="muted small">（只保留最近 10 筆）</span></h2>
+        </header>
+        <div id="deleted-list" class="list"></div>
+      </div>
+
+      <!-- 發送 -->
+      <div class="panel" id="tab-compose" hidden>
+        <header class="panel-head"><h2>發送訊息</h2></header>
+        <div class="form">
+          <label class="field">
+            <span>訊息內容 <span class="muted small">（網址會自動變成可點擊的連結）</span></span>
+            <textarea id="c-text" rows="7" maxlength="5000" placeholder="輸入訊息…"></textarea>
+          </label>
+
+          <div class="field">
+            <span>接收對象</span>
+            <div class="row gap">
+              <label class="radio"><input type="radio" name="c-target" value="all" checked> 全體</label>
+              <label class="radio"><input type="radio" name="c-target" value="groups"> 群組</label>
+              <label class="radio"><input type="radio" name="c-target" value="users"> 指定人員</label>
+            </div>
+            <div id="c-groups" class="chooser" hidden></div>
+            <div id="c-users-wrap" class="chooser" hidden>
+              <input id="c-user-search" type="search" placeholder="搜尋姓名或 email…">
+              <div id="c-users" class="user-pick"></div>
+            </div>
+          </div>
+
+          <label class="field">
+            <span>重要程度</span>
+            <select id="c-priority">
+              <option value="normal">一般</option>
+              <option value="important">重要（通知卡片不會自動收起）</option>
+              <option value="urgent" data-role="admin">緊急（不受靜音時段限制）</option>
+            </select>
+          </label>
+
+          <div class="row gap">
+            <button id="btn-send" class="btn primary">送出</button>
+            <span id="c-status" class="muted small"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 設定 -->
+      <div class="panel" id="tab-settings" hidden>
+        <header class="panel-head"><h2>設定</h2></header>
+        <div class="form">
+          <div class="field">
+            <span>靜音時段 <span class="muted small">— 這些時間收到訊息，只在螢幕左上角顯示黃底紅色閃爍小圖示（緊急訊息除外）</span></span>
+            <div id="quiet-list"></div>
+            <button id="btn-add-quiet" class="btn small">＋ 新增時段</button>
+          </div>
+          <label class="check"><input type="checkbox" id="s-sound"> 通知時播放提示音</label>
+          <label class="check"><input type="checkbox" id="s-autostart"> 開機時自動啟動</label>
+          <div class="row gap">
+            <button id="btn-save-settings" class="btn primary">儲存設定</button>
+            <span id="s-status" class="muted small"></span>
+          </div>
+
+          <hr>
+          <div class="field">
+            <span>帳號</span>
+            <div id="s-account" class="muted"></div>
+          </div>
+          <div class="row gap">
+            <button id="btn-signout" class="btn ghost">登出</button>
+            <span id="s-version" class="muted small"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 管理 -->
+      <div class="panel" id="tab-admin" hidden>
+        <header class="panel-head">
+          <h2>管理</h2>
+          <div class="row gap">
+            <button class="btn small subtab active" data-sub="users">使用者名單</button>
+            <button class="btn small subtab" data-sub="messages">全部訊息</button>
+            <button id="btn-admin-reload" class="btn small">重新載入</button>
+          </div>
+        </header>
+        <div id="admin-users">
+          <div class="row gap filters">
+            <input id="a-search" type="search" placeholder="搜尋…">
+            <select id="a-filter">
+              <option value="">全部狀態</option>
+              <option value="pending">待審核</option>
+              <option value="active">已啟用</option>
+              <option value="disabled">已停用</option>
+            </select>
+            <span id="a-status" class="muted small"></span>
+          </div>
+          <table class="table">
+            <thead><tr><th>Email / 姓名</th><th>角色</th><th>狀態</th><th>群組</th><th>最後上線</th><th></th></tr></thead>
+            <tbody id="a-users"></tbody>
+          </table>
+        </div>
+        <div id="admin-messages" hidden>
+          <div id="a-messages" class="list"></div>
+        </div>
+      </div>
+    </main>
+  </section>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="common.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

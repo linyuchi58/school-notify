@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'self'">
+  <title>新訊息</title>
+  <style>
+    html, body { margin: 0; background: transparent; overflow: hidden; user-select: none; }
+    #icon {
+      position: absolute; inset: 3px; border-radius: 8px; cursor: pointer;
+      background: #ffd400; border: 2px solid #d32f2f;
+      display: flex; align-items: center; justify-content: center;
+      font: 700 20px "Microsoft JhengHei", sans-serif; color: #d32f2f;
+      animation: blink 0.9s steps(1, end) infinite;
+      box-shadow: 0 1px 4px rgba(0,0,0,.35);
+    }
+    #count {
+      position: absolute; top: -2px; right: -2px; min-width: 15px; height: 15px; padding: 0 3px;
+      border-radius: 8px; background: #d32f2f; color: #fff; font-size: 10px; line-height: 15px; text-align: center;
+    }
+    @keyframes blink {
+      0%   { background: #ffd400; color: #d32f2f; }
+      50%  { background: #d32f2f; color: #ffd400; }
+    }
+  </style>
+</head>
+<body>
+  <div id="icon" title="有未讀訊息，點一下查看">!<span id="count"></span></div>
+  <script src="flasher.js"></script>
+</body>
+</html>

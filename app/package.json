@@ -1,0 +1,44 @@
+{
+  "name": "school-notify",
+  "productName": "校園訊息通知",
+  "version": "0.1.0",
+  "description": "校內老師與教室電腦的即時訊息通知桌面工具",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win",
+    "release": "electron-builder --win --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "tw.edu.school.notify",
+    "productName": "校園訊息通知",
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "config.json",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "校園訊息通知"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "你的GitHub帳號",
+      "repo": "school-notify"
+    }
+  }
+}

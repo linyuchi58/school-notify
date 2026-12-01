@@ -1,0 +1,455 @@
+/**
+ * 校園訊息通知 — 後台（Google Apps Script + 試算表）
+ *
+ * 部署方式：
+ *   1. 建立一份新的 Google 試算表 → 擴充功能 → Apps Script，貼上本檔與 appsscript.json
+ *   2. 執行一次 setup()（會建立工作表，並把你設為管理者）
+ *   3. 在 Config 工作表填入 clientIds（Google OAuth 桌面用戶端 ID）
+ *   4. 部署 → 新增部署 → 網頁應用程式：執行身分「我」、存取權「所有人」
+ *      （身分驗證由本程式自行驗證 Google ID Token，不依賴 Google 的登入頁）
+ */
+
+var SHEET = { users: 'Users', messages: 'Messages', config: 'Config', audit: 'AuditLog' };
+var USER_HEADERS = ['email', 'name', 'role', 'groups', 'status', 'createdAt', 'lastSeen', 'note'];
+var MSG_HEADERS = ['id', 'createdAt', 'senderEmail', 'senderName', 'text', 'targetType', 'targets',
+  'priority', 'forceDeleted', 'forceDeletedAt', 'forceDeletedBy'];
+var AUDIT_HEADERS = ['time', 'actor', 'action', 'detail'];
+var CONFIG_DEFAULTS = [
+  ['clientIds', '', 'Google OAuth「桌面應用程式」用戶端 ID，多個用逗號分隔（必填）'],
+  ['adminEmails', '', '永遠是管理者的帳號，多個用逗號分隔'],
+  ['autoApproveDomains', '', '這些網域的帳號登入後自動啟用（例：school.edu.tw），其他網域需人工核准'],
+  ['autoApproveRole', 'reader', '自動啟用時給的角色：reader 或 poster'],
+  ['pollSeconds', '20', '桌面端多久檢查一次新訊息（秒），建議 15–60'],
+  ['messageDays', '30', '桌面端顯示最近幾天的訊息'],
+  ['groups', '全體教師,低年級,中年級,高年級,行政,科任,教室', '可選的群組名稱，逗號分隔']
+];
+var ROLES = ['admin', 'poster', 'reader'];
+var STATUSES = ['pending', 'active', 'disabled'];
+var CACHE_USERS_SEC = 60;
+
+/* ───────────────────────── 安裝與選單 ───────────────────────── */
+
+function setup() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  ensureSheet_(ss, SHEET.users, USER_HEADERS);
+  ensureSheet_(ss, SHEET.messages, MSG_HEADERS);
+  ensureSheet_(ss, SHEET.audit, AUDIT_HEADERS);
+  var cfg = ensureSheet_(ss, SHEET.config, ['key', 'value', 'description']);
+  var existing = cfg.getDataRange().getValues().map(function (r) { return r[0]; });
+  CONFIG_DEFAULTS.forEach(function (row) {
+    if (existing.indexOf(row[0]) < 0) cfg.appendRow(row);
+  });
+  var me = (Session.getActiveUser().getEmail() || '').toLowerCase();
+  if (me) {
+    var admins = getConfig_('adminEmails');
+    if (admins.split(',').map(trim_).indexOf(me) < 0) {
+      setConfig_('adminEmails', admins ? admins + ',' + me : me);
+    }
+  }
+  clearCaches_();
+  bumpVersion_();
+  SpreadsheetApp.getUi().alert('設定完成。\n\n請到 Config 工作表填入 clientIds，然後部署為網頁應用程式。');
+}
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('校園訊息')
+    .addItem('手動修改後：立即同步到所有電腦', 'syncNow')
+    .addItem('初始化 / 修復工作表', 'setup')
+    .addToUi();
+}
+
+/** 直接在試算表修改名單或訊息後，執行這個讓桌面端立刻重新抓取。 */
+function syncNow() {
+  clearCaches_();
+  bumpVersion_();
+  SpreadsheetApp.getActiveSpreadsheet().toast('已通知所有電腦重新同步');
+}
+
+/* ───────────────────────── 入口 ───────────────────────── */
+
+function doGet() {
+  return ContentService.createTextOutput('school-notify OK');
+}
+
+function doPost(e) {
+  var result;
+  try {
+    var req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    result = route_(req);
+  } catch (err) {
+    result = { ok: false, error: String((err && err.message) || err) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(result))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function route_(req) {
+  if (req.action === 'ping') return { ok: true, version: getVersion_() };
+
+  var ident = verifyIdToken_(req.idToken);
+  var user = getOrCreateUser_(ident);
+
+  switch (req.action) {
+    case 'me':
+      return { ok: true, user: publicUser_(user), config: clientConfig_() };
+    case 'poll':
+      return poll_(user, req);
+  }
+
+  if (user.status !== 'active') throw new Error('帳號尚未啟用，請等待管理者核准');
+
+  switch (req.action) {
+    case 'send':            return send_(user, req);
+    case 'directory':       requireRole_(user, ['admin', 'poster']); return { ok: true, users: directory_() };
+    case 'adminListUsers':  requireRole_(user, ['admin']); return { ok: true, users: getUsers_(true).map(publicUser_) };
+    case 'adminUpdateUser': requireRole_(user, ['admin']); return adminUpdateUser_(user, req.user);
+    case 'adminMessages':   requireRole_(user, ['admin']); return { ok: true, messages: listMessages_(null, true) };
+    case 'forceDelete':     requireRole_(user, ['admin']); return forceDelete_(user, req.id);
+  }
+  throw new Error('未知的操作：' + req.action);
+}
+
+/* ───────────────────────── 身分驗證 ───────────────────────── */
+
+function verifyIdToken_(token) {
+  if (!token) throw new Error('AUTH: 缺少登入憑證');
+  var cache = CacheService.getScriptCache();
+  var key = 'tok_' + Utilities.base64EncodeWebSafe(
+    Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token));
+  var hit = cache.get(key);
+  if (hit) return JSON.parse(hit);
+
+  var res = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token),
+    { muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) throw new Error('AUTH: 登入憑證無效或已過期');
+  var info = JSON.parse(res.getContentText());
+
+  var clientIds = getConfig_('clientIds').split(',').map(trim_).filter(Boolean);
+  if (!clientIds.length) throw new Error('後台尚未設定 clientIds（Config 工作表）');
+  if (clientIds.indexOf(info.aud) < 0) throw new Error('AUTH: 憑證來源不符');
+  if (String(info.email_verified) !== 'true') throw new Error('AUTH: Google 帳號 email 未驗證');
+  var expSec = Number(info.exp);
+  var remain = Math.floor(expSec - Date.now() / 1000);
+  if (remain <= 0) throw new Error('AUTH: 登入憑證已過期');
+
+  var ident = { email: String(info.email).toLowerCase(), name: info.name || info.email };
+  cache.put(key, JSON.stringify(ident), Math.max(30, Math.min(remain, 21600)));
+  return ident;
+}
+
+/* ───────────────────────── 使用者 ───────────────────────── */
+
+function getUsers_(fresh) {
+  var cache = CacheService.getScriptCache();
+  if (!fresh) {
+    var hit = cache.get('users');
+    if (hit) return JSON.parse(hit);
+  }
+  var sh = sheet_(SHEET.users);
+  var values = sh.getDataRange().getValues();
+  var users = [];
+  for (var i = 1; i < values.length; i++) {
+    var r = values[i];
+    if (!r[0]) continue;
+    users.push({
+      row: i + 1,
+      email: String(r[0]).toLowerCase().trim(),
+      name: String(r[1] || ''),
+      role: ROLES.indexOf(String(r[2])) >= 0 ? String(r[2]) : 'reader',
+      groups: String(r[3] || '').split(',').map(trim_).filter(Boolean),
+      status: STATUSES.indexOf(String(r[4])) >= 0 ? String(r[4]) : 'pending',
+      lastSeen: r[6] instanceof Date ? r[6].getTime() : null
+    });
+  }
+  try { cache.put('users', JSON.stringify(users), CACHE_USERS_SEC); } catch (e) { /* 太大就不快取 */ }
+  return users;
+}
+
+function getOrCreateUser_(ident) {
+  var admins = getConfig_('adminEmails').split(',').map(trim_).map(lower_);
+  var isBootAdmin = admins.indexOf(ident.email) >= 0;
+  var user = findUser_(getUsers_(false), ident.email);
+
+  if (!user) {
+    var lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    try {
+      user = findUser_(getUsers_(true), ident.email);
+      if (!user) {
+        var domain = ident.email.split('@')[1] || '';
+        var autoDomains = getConfig_('autoApproveDomains').split(',').map(trim_).map(lower_).filter(Boolean);
+        var auto = autoDomains.indexOf(domain) >= 0;
+        var role = isBootAdmin ? 'admin' : (auto ? (getConfig_('autoApproveRole') === 'poster' ? 'poster' : 'reader') : 'reader');
+        var status = (isBootAdmin || auto) ? 'active' : 'pending';
+        sheet_(SHEET.users).appendRow([ident.email, ident.name, role, '', status, new Date(), new Date(), '']);
+        audit_(ident.email, 'register', status);
+        clearCaches_();
+        bumpVersion_();
+        user = findUser_(getUsers_(true), ident.email);
+      }
+    } finally {
+      lock.releaseLock();
+    }
+  }
+  if (isBootAdmin) { user.role = 'admin'; user.status = 'active'; }
+  touchLastSeen_(user);
+  return user;
+}
+
+function findUser_(users, email) {
+  for (var i = 0; i < users.length; i++) if (users[i].email === email) return users[i];
+  return null;
+}
+
+function touchLastSeen_(user) {
+  var cache = CacheService.getScriptCache();
+  var key = 'seen_' + user.email;
+  if (cache.get(key)) return;
+  cache.put(key, '1', 600);
+  var fresh = findUser_(getUsers_(true), user.email);
+  if (fresh) sheet_(SHEET.users).getRange(fresh.row, 7).setValue(new Date());
+}
+
+function publicUser_(u) {
+  return { email: u.email, name: u.name, role: u.role, groups: u.groups, status: u.status, lastSeen: u.lastSeen || null };
+}
+
+function directory_() {
+  return getUsers_(false).filter(function (u) { return u.status === 'active'; })
+    .map(function (u) { return { email: u.email, name: u.name, groups: u.groups }; });
+}
+
+function adminUpdateUser_(actor, input) {
+  if (!input || !input.email) throw new Error('缺少 email');
+  var email = String(input.email).toLowerCase();
+  if (ROLES.indexOf(input.role) < 0) throw new Error('角色不正確');
+  if (STATUSES.indexOf(input.status) < 0) throw new Error('狀態不正確');
+  var groups = (input.groups || []).map(trim_).filter(Boolean).join(',');
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var u = findUser_(getUsers_(true), email);
+    if (!u) throw new Error('找不到使用者');
+    var sh = sheet_(SHEET.users);
+    sh.getRange(u.row, 2, 1, 4).setValues([[input.name || u.name, input.role, groups, input.status]]);
+    audit_(actor.email, 'updateUser', email + ' role=' + input.role + ' status=' + input.status + ' groups=' + groups);
+    clearCaches_();
+    bumpVersion_();
+  } finally {
+    lock.releaseLock();
+  }
+  return { ok: true };
+}
+
+/* ───────────────────────── 訊息 ───────────────────────── */
+
+function poll_(user, req) {
+  var version = getVersion_();
+  var base = { ok: true, version: version, user: publicUser_(user) };
+  if (user.status !== 'active') return Object.assign(base, { changed: false, status: user.status });
+  if (!req.full && String(req.version) === version) {
+    return Object.assign(base, { changed: false });
+  }
+  var all = readMessages_();
+  var since = Date.now() - Number(getConfig_('messageDays') || 30) * 86400000;
+  var visible = [];
+  var forceDeletedIds = [];
+  all.forEach(function (m) {
+    if (m.createdAt < since) return;
+    if (m.forceDeleted) { forceDeletedIds.push(m.id); return; }
+    if (canSee_(user, m)) visible.push(stripMsg_(m));
+  });
+  return Object.assign(base, {
+    changed: true,
+    messages: visible,
+    forceDeletedIds: forceDeletedIds,
+    config: clientConfig_()
+  });
+}
+
+function canSee_(user, m) {
+  if (m.senderEmail === user.email) return true;
+  if (m.targetType === 'all') return true;
+  if (m.targetType === 'groups') {
+    for (var i = 0; i < m.targets.length; i++) if (user.groups.indexOf(m.targets[i]) >= 0) return true;
+    return false;
+  }
+  if (m.targetType === 'users') return m.targets.indexOf(user.email) >= 0;
+  return false;
+}
+
+function readMessages_() {
+  var cache = CacheService.getScriptCache();
+  var ver = getVersion_();
+  var hit = cache.get('msgs_' + ver);
+  if (hit) return JSON.parse(hit);
+  var values = sheet_(SHEET.messages).getDataRange().getValues();
+  var list = [];
+  for (var i = 1; i < values.length; i++) {
+    var r = values[i];
+    if (!r[0]) continue;
+    list.push({
+      id: String(r[0]),
+      createdAt: r[1] instanceof Date ? r[1].getTime() : Number(r[1]) || 0,
+      senderEmail: String(r[2]).toLowerCase(),
+      senderName: String(r[3] || ''),
+      text: String(r[4] || ''),
+      targetType: String(r[5] || 'all'),
+      targets: String(r[6] || '').split(',').map(trim_).filter(Boolean).map(function (t) {
+        return t.indexOf('@') > 0 ? t.toLowerCase() : t;
+      }),
+      priority: String(r[7] || 'normal'),
+      forceDeleted: r[8] === true || String(r[8]).toUpperCase() === 'TRUE',
+      forceDeletedAt: r[9] instanceof Date ? r[9].getTime() : null,
+      forceDeletedBy: String(r[10] || '')
+    });
+  }
+  try { cache.put('msgs_' + ver, JSON.stringify(list), 300); } catch (e) { /* 超過 100KB 就不快取 */ }
+  return list;
+}
+
+function stripMsg_(m) {
+  return { id: m.id, createdAt: m.createdAt, senderEmail: m.senderEmail, senderName: m.senderName,
+    text: m.text, targetType: m.targetType, targets: m.targets, priority: m.priority };
+}
+
+function listMessages_(user, includeDeleted) {
+  var since = Date.now() - Number(getConfig_('messageDays') || 30) * 86400000;
+  return readMessages_().filter(function (m) {
+    return m.createdAt >= since && (includeDeleted || !m.forceDeleted);
+  }).reverse();
+}
+
+function send_(user, req) {
+  requireRole_(user, ['admin', 'poster']);
+  var text = String(req.text || '').trim();
+  if (!text) throw new Error('訊息內容不可空白');
+  if (text.length > 5000) throw new Error('訊息太長（上限 5000 字）');
+  var targetType = req.targetType;
+  if (['all', 'groups', 'users'].indexOf(targetType) < 0) throw new Error('接收對象類型不正確');
+  var targets = (req.targets || []).map(trim_).filter(Boolean);
+  if (targetType === 'users') targets = targets.map(lower_);
+  if (targetType !== 'all' && !targets.length) throw new Error('請選擇接收對象');
+  var priority = ['normal', 'important', 'urgent'].indexOf(req.priority) >= 0 ? req.priority : 'normal';
+  if (priority === 'urgent' && user.role !== 'admin') throw new Error('只有管理者可以發送「緊急」訊息');
+
+  var id = Utilities.getUuid();
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    sheet_(SHEET.messages).appendRow([id, new Date(), user.email, user.name, text, targetType,
+      targets.join(','), priority, false, '', '']);
+    audit_(user.email, 'send', id + ' → ' + targetType + ':' + targets.join(','));
+    bumpVersion_();
+  } finally {
+    lock.releaseLock();
+  }
+  return { ok: true, id: id };
+}
+
+function forceDelete_(user, id) {
+  if (!id) throw new Error('缺少訊息 id');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var sh = sheet_(SHEET.messages);
+    var ids = sh.getRange(1, 1, sh.getLastRow(), 1).getValues();
+    for (var i = 1; i < ids.length; i++) {
+      if (String(ids[i][0]) === String(id)) {
+        sh.getRange(i + 1, 9, 1, 3).setValues([[true, new Date(), user.email]]);
+        audit_(user.email, 'forceDelete', id);
+        bumpVersion_();
+        return { ok: true };
+      }
+    }
+  } finally {
+    lock.releaseLock();
+  }
+  throw new Error('找不到該訊息');
+}
+
+/* ───────────────────────── 版本號（讓桌面端快速判斷有無變動） ───────────────────────── */
+
+function getVersion_() {
+  var cache = CacheService.getScriptCache();
+  var v = cache.get('ver');
+  if (v) return v;
+  v = PropertiesService.getScriptProperties().getProperty('ver') || '1';
+  cache.put('ver', v, 21600);
+  return v;
+}
+
+function bumpVersion_() {
+  var v = String(Date.now());
+  PropertiesService.getScriptProperties().setProperty('ver', v);
+  CacheService.getScriptCache().put('ver', v, 21600);
+  return v;
+}
+
+/* ───────────────────────── 設定與工具 ───────────────────────── */
+
+function clientConfig_() {
+  return {
+    pollSeconds: Math.max(10, Number(getConfig_('pollSeconds')) || 20),
+    messageDays: Number(getConfig_('messageDays')) || 30,
+    groups: getConfig_('groups').split(',').map(trim_).filter(Boolean)
+  };
+}
+
+function getConfig_(key) {
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get('config');
+  var cfg;
+  if (hit) {
+    cfg = JSON.parse(hit);
+  } else {
+    cfg = {};
+    var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET.config);
+    if (sh) sh.getDataRange().getValues().forEach(function (r) { if (r[0]) cfg[String(r[0])] = String(r[1]); });
+    cache.put('config', JSON.stringify(cfg), 120);
+  }
+  return cfg[key] || '';
+}
+
+function setConfig_(key, value) {
+  var sh = sheet_(SHEET.config);
+  var values = sh.getDataRange().getValues();
+  for (var i = 0; i < values.length; i++) {
+    if (values[i][0] === key) { sh.getRange(i + 1, 2).setValue(value); clearCaches_(); return; }
+  }
+  sh.appendRow([key, value, '']);
+  clearCaches_();
+}
+
+function requireRole_(user, roles) {
+  if (roles.indexOf(user.role) < 0) throw new Error('權限不足');
+}
+
+function audit_(actor, action, detail) {
+  sheet_(SHEET.audit).appendRow([new Date(), actor, action, detail]);
+}
+
+function clearCaches_() {
+  CacheService.getScriptCache().removeAll(['users', 'config']);
+}
+
+function sheet_(name) {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
+  if (!sh) throw new Error('找不到工作表「' + name + '」，請先執行 setup()');
+  return sh;
+}
+
+function ensureSheet_(ss, name, headers) {
+  var sh = ss.getSheetByName(name);
+  if (!sh) sh = ss.insertSheet(name);
+  if (sh.getLastRow() === 0) {
+    sh.appendRow(headers);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, headers.length).setFontWeight('bold');
+  }
+  return sh;
+}
+
+function trim_(s) { return String(s).trim(); }
+function lower_(s) { return String(s).toLowerCase(); }

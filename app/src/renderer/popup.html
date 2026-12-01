@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>新訊息</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    html, body { background: #fff; overflow: hidden; }
+    body { display: flex; flex-direction: column; height: 100vh; border: 1px solid #c9d1db; }
+    .bar {
+      -webkit-app-region: drag; display: flex; align-items: center; gap: 8px;
+      background: #1e2a3a; color: #fff; padding: 7px 10px; font-size: 13px;
+    }
+    .bar.p-important { background: var(--important); }
+    .bar.p-urgent { background: var(--urgent); animation: pulse 1s infinite alternate; }
+    @keyframes pulse { from { filter: brightness(1); } to { filter: brightness(1.25); } }
+    .bar .x { -webkit-app-region: no-drag; margin-left: auto; background: none; border: none; color: #fff; cursor: pointer; font-size: 15px; }
+    .meta { padding: 8px 12px 0; display: flex; gap: 8px; align-items: baseline; }
+    .text { flex: 1; overflow: auto; padding: 6px 12px; white-space: pre-wrap; word-break: break-word; line-height: 1.55; }
+    .foot { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line); align-items: center; }
+    .foot .more { margin-left: auto; }
+    .snooze { padding: 6px 12px 0; background: #fffbea; border-top: 1px solid #f1e2a6; }
+  </style>
+</head>
+<body>
+  <div id="bar" class="bar">
+    <span id="title">📢 新訊息</span>
+    <button class="x" id="btn-close" title="關閉（訊息保持未讀）">✕</button>
+  </div>
+  <div class="meta"><strong id="sender"></strong><span id="time" class="muted small"></span></div>
+  <div id="text" class="text"></div>
+  <div id="snooze" class="snooze" hidden>
+    <div class="small">延後 <strong id="snooze-label"></strong> 再提醒</div>
+    <input id="snooze-range" class="slider" type="range" min="0" max="14" step="1" value="3">
+  </div>
+  <div class="foot">
+    <button id="btn-ok" class="btn small primary">知道了</button>
+    <button id="btn-snooze" class="btn small">⏰ 延後</button>
+    <button id="btn-open" class="btn small ghost">開啟訊息中心</button>
+    <span id="more" class="more muted small"></span>
+  </div>
+
+  <script src="common.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

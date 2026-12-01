@@ -1,0 +1,5 @@
+{
+  "gasUrl": "https://script.google.com/macros/s/你的部署ID/exec",
+  "googleClientId": "xxxxxxxxxxxx-xxxxxxxxxxxxxxxx.apps.googleusercontent.com",
+  "googleClientSecret": "GOCSPX-xxxxxxxxxxxxxxxx"
+}
