@@ -37,7 +37,7 @@
     },
     "publish": {
       "provider": "github",
-      "owner": "你的GitHub帳號",
+      "owner": "linyuchi58",
       "repo": "school-notify"
     }
   }
