@@ -12,7 +12,7 @@
 var SHEET = { users: 'Users', messages: 'Messages', config: 'Config', audit: 'AuditLog' };
 var USER_HEADERS = ['email', 'name', 'role', 'groups', 'status', 'createdAt', 'lastSeen', 'note'];
 var MSG_HEADERS = ['id', 'createdAt', 'senderEmail', 'senderName', 'text', 'targetType', 'targets',
-  'priority', 'forceDeleted', 'forceDeletedAt', 'forceDeletedBy'];
+  'priority', 'forceDeleted', 'forceDeletedAt', 'forceDeletedBy', 'files'];
 var AUDIT_HEADERS = ['time', 'actor', 'action', 'detail'];
 var CONFIG_DEFAULTS = [
   ['clientIds', '', 'Google OAuth「桌面應用程式」用戶端 ID，多個用逗號分隔（必填）'],
@@ -21,8 +21,15 @@ var CONFIG_DEFAULTS = [
   ['autoApproveRole', 'reader', '自動啟用時給的角色：reader 或 poster'],
   ['pollSeconds', '20', '桌面端多久檢查一次新訊息（秒），建議 15–60'],
   ['messageDays', '30', '桌面端顯示最近幾天的訊息'],
-  ['groups', '全體教師,低年級,中年級,高年級,行政,科任,教室', '可選的群組名稱，逗號分隔']
+  ['groups', '全體教師,低年級,中年級,高年級,行政,科任,教室', '可選的群組名稱，逗號分隔'],
+  ['maxFileMB', '10', '附件：單一檔案大小上限（MB），建議不超過 10'],
+  ['maxFiles', '3', '附件：一則訊息最多幾個檔案'],
+  ['fileDays', '30', '附件：保留幾天，之後每天凌晨自動移到垃圾桶']
 ];
+// 不允許傳送的副檔名（執行檔、腳本），避免帳號被盜時被用來散播病毒
+var BLOCKED_EXT = ['exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'pif', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh',
+  'ps1', 'psm1', 'hta', 'cpl', 'msc', 'jar', 'lnk', 'reg', 'dll', 'sys', 'appx', 'msix', 'iso', 'img', 'vhd', 'vhdx'];
+var FILES_FOLDER_NAME = '校園訊息通知_附件';
 var ROLES = ['admin', 'poster', 'reader'];
 var STATUSES = ['pending', 'active', 'disabled'];
 var CACHE_USERS_SEC = 60;
@@ -46,9 +53,16 @@ function setup() {
       setConfig_('adminEmails', admins ? admins + ',' + me : me);
     }
   }
+  // 舊版的 Messages 工作表補上 files 欄位標題
+  var msh = ss.getSheetByName(SHEET.messages);
+  if (msh.getRange(1, MSG_HEADERS.length).getValue() !== 'files') {
+    msh.getRange(1, MSG_HEADERS.length).setValue('files').setFontWeight('bold');
+  }
+  filesFolder_(); // 建立附件資料夾（第一次會要求雲端硬碟權限）
+  ensureCleanupTrigger_();
   clearCaches_();
   bumpVersion_();
-  SpreadsheetApp.getUi().alert('設定完成。\n\n請到 Config 工作表填入 clientIds，然後部署為網頁應用程式。');
+  SpreadsheetApp.getUi().alert('設定完成。\n\n請到 Config 工作表填入 clientIds，然後部署為網頁應用程式。\n附件會存放在你雲端硬碟的「' + FILES_FOLDER_NAME + '」資料夾。');
 }
 
 function onOpen() {
@@ -100,6 +114,8 @@ function route_(req) {
 
   switch (req.action) {
     case 'send':            return send_(user, req);
+    case 'upload':          requireRole_(user, ['admin', 'poster']); return upload_(user, req);
+    case 'download':        return download_(user, req);
     case 'directory':       requireRole_(user, ['admin', 'poster']); return { ok: true, users: directory_() };
     case 'adminListUsers':  requireRole_(user, ['admin']); return { ok: true, users: getUsers_(true).map(publicUser_) };
     case 'adminUpdateUser': requireRole_(user, ['admin']); return adminUpdateUser_(user, req.user);
@@ -302,7 +318,8 @@ function readMessages_() {
       priority: String(r[7] || 'normal'),
       forceDeleted: r[8] === true || String(r[8]).toUpperCase() === 'TRUE',
       forceDeletedAt: r[9] instanceof Date ? r[9].getTime() : null,
-      forceDeletedBy: String(r[10] || '')
+      forceDeletedBy: String(r[10] || ''),
+      files: parseFiles_(r[11])
     });
   }
   try { cache.put('msgs_' + ver, JSON.stringify(list), 300); } catch (e) { /* 超過 100KB 就不快取 */ }
@@ -311,7 +328,15 @@ function readMessages_() {
 
 function stripMsg_(m) {
   return { id: m.id, createdAt: m.createdAt, senderEmail: m.senderEmail, senderName: m.senderName,
-    text: m.text, targetType: m.targetType, targets: m.targets, priority: m.priority };
+    text: m.text, targetType: m.targetType, targets: m.targets, priority: m.priority, files: m.files };
+}
+
+function parseFiles_(v) {
+  if (!v) return [];
+  try {
+    var arr = JSON.parse(String(v));
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) { return []; }
 }
 
 function listMessages_(user, includeDeleted) {
@@ -324,7 +349,8 @@ function listMessages_(user, includeDeleted) {
 function send_(user, req) {
   requireRole_(user, ['admin', 'poster']);
   var text = String(req.text || '').trim();
-  if (!text) throw new Error('訊息內容不可空白');
+  var files = checkUploadedFiles_(user, req.fileIds);
+  if (!text && !files.length) throw new Error('訊息內容不可空白');
   if (text.length > 5000) throw new Error('訊息太長（上限 5000 字）');
   var targetType = req.targetType;
   if (['all', 'groups', 'users'].indexOf(targetType) < 0) throw new Error('接收對象類型不正確');
@@ -339,8 +365,10 @@ function send_(user, req) {
   lock.waitLock(10000);
   try {
     sheet_(SHEET.messages).appendRow([id, new Date(), user.email, user.name, text, targetType,
-      targets.join(','), priority, false, '', '']);
-    audit_(user.email, 'send', id + ' → ' + targetType + ':' + targets.join(','));
+      targets.join(','), priority, false, '', '', files.length ? JSON.stringify(files) : '']);
+    files.forEach(function (f) { markFileSent_(f.id, id); });
+    audit_(user.email, 'send', id + ' → ' + targetType + ':' + targets.join(',') +
+      (files.length ? '（附件 ' + files.length + ' 個）' : ''));
     bumpVersion_();
   } finally {
     lock.releaseLock();
@@ -358,6 +386,10 @@ function forceDelete_(user, id) {
     for (var i = 1; i < ids.length; i++) {
       if (String(ids[i][0]) === String(id)) {
         sh.getRange(i + 1, 9, 1, 3).setValues([[true, new Date(), user.email]]);
+        // 附件一併移到垃圾桶
+        parseFiles_(sh.getRange(i + 1, 12).getValue()).forEach(function (f) {
+          try { DriveApp.getFileById(f.id).setTrashed(true); } catch (e) { /* 已不存在 */ }
+        });
         audit_(user.email, 'forceDelete', id);
         bumpVersion_();
         return { ok: true };
@@ -367,6 +399,106 @@ function forceDelete_(user, id) {
     lock.releaseLock();
   }
   throw new Error('找不到該訊息');
+}
+
+/* ───────────────────────── 附件 ───────────────────────── */
+
+function filesFolder_() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty('filesFolderId');
+  if (id) {
+    try {
+      var f = DriveApp.getFolderById(id);
+      if (!f.isTrashed()) return f;
+    } catch (e) { /* 資料夾被刪除，重新建立 */ }
+  }
+  var folder = DriveApp.createFolder(FILES_FOLDER_NAME);
+  folder.setDescription('校園訊息通知的附件，請勿手動分享。超過保留天數會自動移到垃圾桶。');
+  props.setProperty('filesFolderId', folder.getId());
+  return folder;
+}
+
+function fileExt_(name) {
+  var m = /\.([^.]+)$/.exec(String(name));
+  return m ? m[1].toLowerCase() : '';
+}
+
+function upload_(user, req) {
+  var name = String(req.name || '').replace(/[\\/:*?"<>|\r\n]/g, '_').trim().slice(0, 150);
+  if (!name) throw new Error('缺少檔名');
+  if (BLOCKED_EXT.indexOf(fileExt_(name)) >= 0) throw new Error('基於安全考量，不能傳送「.' + fileExt_(name) + '」檔案');
+  var bytes = Utilities.base64Decode(String(req.data || ''));
+  var maxMB = Number(getConfig_('maxFileMB')) || 10;
+  if (!bytes.length) throw new Error('檔案是空的');
+  if (bytes.length > maxMB * 1024 * 1024) throw new Error('「' + name + '」超過 ' + maxMB + ' MB 上限');
+  var blob = Utilities.newBlob(bytes, String(req.mime || 'application/octet-stream'), name);
+  var file = filesFolder_().createFile(blob);
+  // 尚未送出的檔案標記上傳者；送出後改記訊息 id。沒送出的檔案隔天會被清掉
+  file.setDescription(JSON.stringify({ uploader: user.email, msgId: '' }));
+  return { ok: true, file: { id: file.getId(), name: name, size: bytes.length } };
+}
+
+/** 確認要附加的檔案都是本人剛上傳、尚未用在其他訊息的 */
+function checkUploadedFiles_(user, fileIds) {
+  var ids = (fileIds || []).map(String).filter(Boolean);
+  if (!ids.length) return [];
+  var maxFiles = Number(getConfig_('maxFiles')) || 3;
+  if (ids.length > maxFiles) throw new Error('一則訊息最多 ' + maxFiles + ' 個附件');
+  var folderId = filesFolder_().getId();
+  return ids.map(function (id) {
+    var f;
+    try { f = DriveApp.getFileById(id); } catch (e) { throw new Error('找不到上傳的附件，請重新選擇檔案'); }
+    var meta = {};
+    try { meta = JSON.parse(f.getDescription() || '{}'); } catch (e) { /* 視為無效 */ }
+    var inFolder = f.getParents().hasNext() && f.getParents().next().getId() === folderId;
+    if (!inFolder || f.isTrashed() || meta.uploader !== user.email || meta.msgId) {
+      throw new Error('附件無效，請重新選擇檔案');
+    }
+    return { id: id, name: f.getName(), size: f.getSize() };
+  });
+}
+
+function markFileSent_(fileId, msgId) {
+  var f = DriveApp.getFileById(fileId);
+  var meta = {};
+  try { meta = JSON.parse(f.getDescription() || '{}'); } catch (e) { /* 覆寫 */ }
+  meta.msgId = msgId;
+  f.setDescription(JSON.stringify(meta));
+}
+
+function download_(user, req) {
+  var msg = null;
+  var all = readMessages_();
+  for (var i = 0; i < all.length; i++) if (all[i].id === String(req.msgId)) { msg = all[i]; break; }
+  if (!msg || msg.forceDeleted || !canSee_(user, msg)) throw new Error('找不到這則訊息，或你沒有權限');
+  var info = null;
+  for (var j = 0; j < msg.files.length; j++) if (msg.files[j].id === String(req.fileId)) info = msg.files[j];
+  if (!info) throw new Error('找不到這個附件');
+  var f;
+  try { f = DriveApp.getFileById(info.id); } catch (e) { f = null; }
+  if (!f || f.isTrashed()) throw new Error('附件已超過保留期限，已被刪除');
+  return { ok: true, name: info.name, data: Utilities.base64Encode(f.getBlob().getBytes()) };
+}
+
+/** 每天執行：附件超過保留天數、或上傳後一天都沒送出的，移到垃圾桶 */
+function cleanupFiles() {
+  var keepMs = (Number(getConfig_('fileDays')) || 30) * 86400000;
+  var now = Date.now();
+  var it = filesFolder_().getFiles();
+  var n = 0;
+  while (it.hasNext()) {
+    var f = it.next();
+    var meta = {};
+    try { meta = JSON.parse(f.getDescription() || '{}'); } catch (e) { /* 視為未送出 */ }
+    var age = now - f.getDateCreated().getTime();
+    if (age > keepMs || (!meta.msgId && age > 86400000)) { f.setTrashed(true); n++; }
+  }
+  if (n) audit_('system', 'cleanupFiles', '移到垃圾桶 ' + n + ' 個附件');
+}
+
+function ensureCleanupTrigger_() {
+  var exists = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'cleanupFiles'; });
+  if (!exists) ScriptApp.newTrigger('cleanupFiles').timeBased().everyDays(1).atHour(3).create();
 }
 
 /* ───────────────────────── 版本號（讓桌面端快速判斷有無變動） ───────────────────────── */
@@ -393,7 +525,11 @@ function clientConfig_() {
   return {
     pollSeconds: Math.max(10, Number(getConfig_('pollSeconds')) || 20),
     messageDays: Number(getConfig_('messageDays')) || 30,
-    groups: getConfig_('groups').split(',').map(trim_).filter(Boolean)
+    groups: getConfig_('groups').split(',').map(trim_).filter(Boolean),
+    maxFileMB: Number(getConfig_('maxFileMB')) || 10,
+    maxFiles: Number(getConfig_('maxFiles')) || 3,
+    fileDays: Number(getConfig_('fileDays')) || 30,
+    blockedExt: BLOCKED_EXT
   };
 }
 

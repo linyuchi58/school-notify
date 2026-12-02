@@ -91,6 +91,12 @@
           </label>
 
           <div class="field">
+            <span>附件 <span id="c-file-hint" class="muted small"></span></span>
+            <div id="c-files" class="file-list"></div>
+            <div><button id="btn-attach" class="btn small">📎 選擇檔案</button></div>
+          </div>
+
+          <div class="field">
             <span>接收對象</span>
             <div class="row gap">
               <label class="radio"><input type="radio" name="c-target" value="all" checked> 全體</label>
@@ -131,6 +137,15 @@
           </div>
           <label class="check"><input type="checkbox" id="s-sound"> 通知時播放提示音</label>
           <label class="check"><input type="checkbox" id="s-autostart"> 開機時自動啟動</label>
+          <label class="check"><input type="checkbox" id="s-tray"> 常駐在右下角系統匣 <span class="muted small">— 關掉後，程式改為縮小在工作列</span></label>
+          <label class="field">
+            <span>按視窗右上角 ✕ 時</span>
+            <select id="s-close">
+              <option value="ask">每次詢問</option>
+              <option value="hide">縮小待命（繼續接收通知）</option>
+              <option value="quit">結束程式（不再收到通知）</option>
+            </select>
+          </label>
           <div class="row gap">
             <button id="btn-save-settings" class="btn primary">儲存設定</button>
             <span id="s-status" class="muted small"></span>

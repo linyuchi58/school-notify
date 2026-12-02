@@ -17,7 +17,9 @@ const DEFAULT_SETTINGS = {
     { days: [1, 2, 4, 5], start: '15:20', end: '16:00' }
   ],
   sound: true,
-  autoStart: true
+  autoStart: true,
+  trayMode: true,     // 常駐在右下角系統匣
+  closeAction: 'ask'  // 按視窗 X：ask 每次詢問／hide 縮小待命／quit 結束程式
 };
 
 class Store {

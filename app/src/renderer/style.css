@@ -151,3 +151,13 @@ textarea { resize: vertical; line-height: 1.6; }
   box-shadow: 0 4px 14px rgba(0,0,0,.2); z-index: 10;
 }
 .toast.error { background: var(--urgent); }
+
+/* 附件 */
+.file-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.file-chip { display: inline-flex; align-items: center; gap: 2px; background: #eef3fb; border: 1px solid #d3dff0;
+  border-radius: 8px; padding: 3px 8px; font-size: 13px; max-width: 100%; word-break: break-all; }
+button.file-chip { cursor: pointer; }
+button.file-chip:hover { background: #dfe9f8; }
+button.file-chip:disabled { opacity: .6; cursor: wait; }
+.file-chip .btn { padding: 0 4px; }
+.toast { white-space: pre-line; }

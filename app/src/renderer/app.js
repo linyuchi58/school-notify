@@ -1,4 +1,4 @@
-/* global el, linkify, fmtTime, PRIORITY, SNOOZE_STEPS, snoozeLabel, targetLabel, roleLabel, statusLabel */
+/* global fmtSize, el, linkify, fmtTime, PRIORITY, SNOOZE_STEPS, snoozeLabel, targetLabel, roleLabel, statusLabel */
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
 
@@ -8,6 +8,7 @@ let openPanel = null;         // { id, type: 'snooze' | 'at', value }
 let directory = null;         // 可選的人員名單
 let adminUsers = [];
 let settingsDirty = false;
+let attachments = [];         // 發送訊息時選好的附件 { token, name, size }
 
 // 錯誤已用 toast 顯示，不需要再丟到主控台
 window.addEventListener('unhandledrejection', (e) => e.preventDefault());
@@ -124,13 +125,33 @@ function messageCard(m, opts) {
       el('span', { class: 'chip small' }, targetLabel(m)),
       unread ? el('span', { class: 'dot', title: '未讀' }) : null
     ),
-    el('div', { class: 'card-body', onclick: () => { if (unread) window.api.markRead(m.id); } }, linkify(m.text)),
+    m.text ? el('div', { class: 'card-body', onclick: () => { if (unread) window.api.markRead(m.id); } }, linkify(m.text)) : null,
+    m.files && m.files.length ? el('div', { class: 'file-list' }, m.files.map((f) =>
+      el('button', {
+        class: 'file-chip',
+        title: '下載並儲存到電腦',
+        onclick: (e) => downloadFile(m, f, e.currentTarget)
+      }, `📎 ${f.name}`, el('span', { class: 'muted small' }, ` ${fmtSize(f.size)}`), ' ⬇'))) : null,
     s.remindAt ? el('div', { class: 'remind-info' }, `⏰ 將於 ${fmtTime(s.remindAt)} 再次提醒`) : null,
     opts.deleted ? el('div', { class: 'muted small' }, `刪除於 ${fmtTime(s.deletedAt)}`) : null,
     el('div', { class: 'card-actions' }, actions),
     openPanel && openPanel.id === m.id ? remindPanel(m) : null
   );
   return card;
+}
+
+async function downloadFile(m, f, btn) {
+  if (!m.state || !m.state.read) window.api.markRead(m.id);
+  btn.disabled = true;
+  const old = btn.lastChild.textContent;
+  btn.lastChild.textContent = ' 下載中…';
+  try {
+    const saved = await run(() => window.api.downloadFile(m.id, f.id));
+    if (saved) toast('已儲存：' + saved);
+  } catch { /* 已顯示錯誤 */ } finally {
+    btn.disabled = false;
+    btn.lastChild.textContent = old;
+  }
 }
 
 function togglePanel(id, type) {
@@ -229,6 +250,42 @@ async function loadCompose() {
     try { directory = await window.api.directory(); } catch (e) { directory = []; toast(e.message, true); }
   }
   renderUserPick();
+  renderAttachments();
+}
+
+function fileLimits() {
+  const c = (S && S.serverConfig) || {};
+  return { maxFileMB: c.maxFileMB || 10, maxFiles: c.maxFiles || 3, fileDays: c.fileDays || 30 };
+}
+
+function renderAttachments() {
+  const l = fileLimits();
+  $('#c-file-hint').textContent = `— 每個檔案 ${l.maxFileMB} MB 以內，最多 ${l.maxFiles} 個，保留 ${l.fileDays} 天；不能傳執行檔`;
+  $('#c-files').replaceChildren(...attachments.map((f) =>
+    el('span', { class: 'file-chip' }, `📎 ${f.name}`, el('span', { class: 'muted small' }, ` ${fmtSize(f.size)}`),
+      el('button', { class: 'btn small ghost', title: '移除', onclick: () => removeAttachment(f.token) }, '✕'))));
+  $('#btn-attach').disabled = attachments.length >= l.maxFiles;
+}
+
+function removeAttachment(token) {
+  attachments = attachments.filter((f) => f.token !== token);
+  window.api.forgetFile(token);
+  renderAttachments();
+}
+
+async function pickFiles() {
+  const l = fileLimits();
+  const r = await run(() => window.api.pickFiles());
+  let added = r.accepted;
+  const room = l.maxFiles - attachments.length;
+  if (added.length > room) {
+    added.slice(room).forEach((f) => window.api.forgetFile(f.token));
+    r.rejected.push({ name: `另外 ${added.length - room} 個檔案`, reason: `一則訊息最多 ${l.maxFiles} 個附件` });
+    added = added.slice(0, room);
+  }
+  attachments = attachments.concat(added);
+  renderAttachments();
+  if (r.rejected.length) toast(r.rejected.map((x) => `${x.name}：${x.reason}`).join('\n'), true);
 }
 
 function renderUserPick() {
@@ -253,7 +310,7 @@ async function sendMessage() {
   let targets = [];
   if (targetType === 'groups') targets = $$('#c-groups input:checked').map((i) => i.value);
   if (targetType === 'users') targets = $$('#c-users input:checked').map((i) => i.value);
-  if (!text) return toast('請輸入訊息內容', true);
+  if (!text && !attachments.length) return toast('請輸入訊息內容或附加檔案', true);
   if (targetType !== 'all' && !targets.length) return toast('請選擇接收對象', true);
   const priority = $('#c-priority').value;
   const who = targetType === 'all' ? '全體' : targetType === 'groups' ? targets.join('、') : `${targets.length} 位指定人員`;
@@ -261,9 +318,12 @@ async function sendMessage() {
 
   const btn = $('#btn-send');
   btn.disabled = true;
-  $('#c-status').textContent = '傳送中…';
+  $('#c-status').textContent = attachments.length ? `上傳 ${attachments.length} 個附件並傳送中，請稍候…` : '傳送中…';
   try {
-    await run(() => window.api.send({ text, targetType, targets, priority }), `已發送給 ${who}`);
+    const fileTokens = attachments.map((f) => f.token);
+    await run(() => window.api.send({ text, targetType, targets, priority, fileTokens }), `已發送給 ${who}`);
+    attachments = [];
+    renderAttachments();
     $('#c-text').value = '';
     $('#c-priority').value = 'normal';
     $('#c-status').textContent = '';
@@ -296,6 +356,8 @@ function renderSettings() {
   $('#quiet-list').replaceChildren(...S.settings.quietRanges.map(quietRow));
   $('#s-sound').checked = !!S.settings.sound;
   $('#s-autostart').checked = !!S.settings.autoStart;
+  $('#s-tray').checked = S.settings.trayMode !== false;
+  $('#s-close').value = S.settings.closeAction || 'ask';
   $('#s-account').textContent = S.user
     ? `${S.user.name}（${S.account}）・${roleLabel[S.user.role]}` + (S.user.groups.length ? '・群組：' + S.user.groups.join('、') : '')
     : S.account || '';
@@ -313,7 +375,9 @@ async function saveSettings() {
   await run(() => window.api.saveSettings({
     quietRanges,
     sound: $('#s-sound').checked,
-    autoStart: $('#s-autostart').checked
+    autoStart: $('#s-autostart').checked,
+    trayMode: $('#s-tray').checked,
+    closeAction: $('#s-close').value
   }), '設定已儲存');
   settingsDirty = false;
 }
@@ -434,12 +498,14 @@ $('#btn-refresh').addEventListener('click', () => run(() => window.api.pollNow()
 $$('input[name="c-target"]').forEach((r) => r.addEventListener('change', updateTargetUi));
 $('#c-user-search').addEventListener('input', renderUserPick);
 $('#btn-send').addEventListener('click', sendMessage);
+$('#btn-attach').addEventListener('click', pickFiles);
 
 $('#btn-add-quiet').addEventListener('click', () => {
   $('#quiet-list').append(quietRow({ days: [1, 2, 3, 4, 5], start: '08:00', end: '08:40' }));
   settingsDirty = true;
 });
 $('#btn-save-settings').addEventListener('click', saveSettings);
+['#s-sound', '#s-autostart', '#s-tray', '#s-close'].forEach((q) => $(q).addEventListener('change', () => { settingsDirty = true; }));
 
 $$('.subtab').forEach((b) => b.addEventListener('click', () => {
   $$('.subtab').forEach((x) => x.classList.toggle('active', x === b));

@@ -1,5 +1,5 @@
 // 校園訊息通知 — 主程式
-const { app, BrowserWindow, Tray, Menu, ipcMain, shell, screen, nativeImage, powerMonitor } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, shell, screen, nativeImage, powerMonitor, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Auth, AuthError } = require('./auth');
@@ -17,6 +17,7 @@ let pollTimer = null, polling = false, online = false, lastError = '';
 let popupQueue = [];
 let popupHideTimer = null;
 let quitting = false;
+const pickedFiles = new Map(); // 選好但尚未送出的附件：token → { path, name, size }
 
 /* ───────────────────────── 設定檔 ───────────────────────── */
 
@@ -149,8 +150,24 @@ function createTray() {
   updateTray();
 }
 
+function trayEnabled() {
+  return !!(store && store.data.settings.trayMode);
+}
+
+/** 依設定建立或移除系統匣圖示 */
+function applyTrayMode() {
+  if (trayEnabled()) {
+    if (!tray || tray.isDestroyed()) createTray();
+  } else {
+    if (tray && !tray.isDestroyed()) tray.destroy();
+    tray = null;
+    // 沒有系統匣時，視窗若是隱藏的就再也找不到，改成縮小在工作列
+    if (mainWin && !mainWin.isDestroyed() && !mainWin.isVisible()) { mainWin.showInactive(); mainWin.minimize(); }
+  }
+}
+
 function updateTray() {
-  if (!tray) return;
+  if (!tray || tray.isDestroyed()) return;
   const n = store ? store.unreadIds().length : 0;
   tray.setImage(trayIcon(n > 0));
   tray.setToolTip(n ? `校園訊息通知 — 未讀 ${n} 則` : '校園訊息通知');
@@ -159,7 +176,7 @@ function updateTray() {
     { label: '全部標為已讀', enabled: n > 0, click: () => { store.markAllRead(); hidePopup(); broadcast(); } },
     { label: '立即檢查新訊息', enabled: !!(auth && auth.isSignedIn()), click: () => pollOnce(true) },
     { type: 'separator' },
-    { label: '結束程式', click: () => { quitting = true; app.quit(); } }
+    { label: '結束程式', click: quitApp }
   ]));
 }
 
@@ -179,9 +196,54 @@ function createMain() {
   });
   mainWin.loadFile(path.join(RENDERER, 'index.html'));
   mainWin.on('close', (e) => {
-    if (!quitting) { e.preventDefault(); mainWin.hide(); }
+    if (quitting || !store) return; // 結束中，或沒有設定檔時，直接關閉
+    e.preventDefault();
+    const action = store.data.settings.closeAction;
+    if (action === 'hide') standby();
+    else if (action === 'quit') quitApp();
+    else askOnClose();
   });
   lockNavigation(mainWin);
+}
+
+/** 縮小待命：有系統匣就藏到右下角，沒有就縮小到工作列；兩者都會繼續接收通知 */
+function standby() {
+  if (!mainWin || mainWin.isDestroyed()) return;
+  if (trayEnabled()) mainWin.hide(); else mainWin.minimize();
+}
+
+function quitApp() {
+  quitting = true;
+  app.quit();
+}
+
+let asking = false;
+async function askOnClose() {
+  if (asking) return;
+  asking = true;
+  try {
+    const where = trayEnabled() ? '右下角系統匣' : '工作列';
+    const { response, checkboxChecked } = await dialog.showMessageBox(mainWin, {
+      type: 'question',
+      title: '關閉校園訊息通知',
+      message: '要結束程式，還是縮小待命？',
+      detail: `縮小待命：程式縮到${where}繼續執行，有新訊息時仍會通知你。\n結束程式：之後不會收到任何通知，直到下次開啟程式。`,
+      buttons: ['縮小待命', '結束程式', '取消'],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+      checkboxLabel: '記住我的選擇，下次不再詢問（可到「設定」修改）'
+    });
+    if (response === 2) return;
+    if (checkboxChecked) {
+      store.data.settings.closeAction = response === 0 ? 'hide' : 'quit';
+      store.save();
+      broadcast();
+    }
+    if (response === 0) standby(); else quitApp();
+  } finally {
+    asking = false;
+  }
 }
 
 function openMain(tab) {
@@ -315,10 +377,7 @@ function registerIpc() {
   handle('auth:signIn', async () => {
     const email = await auth.signIn();
     if (store.data.account !== email) store.resetAccount(email);
-    const res = await api.call('me');
-    store.data.user = res.user;
-    store.data.serverConfig = res.config;
-    store.save();
+    // 由輪詢取得帳號狀態；後台有錯誤時會顯示在畫面上，並自動定時重試
     await pollOnce(true);
     return snapshot();
   });
@@ -346,9 +405,64 @@ function registerIpc() {
   });
 
   handle('msg:send', async (payload) => {
-    const res = await api.call('send', payload);
+    const tokens = Array.isArray(payload.fileTokens) ? payload.fileTokens : [];
+    const limits = fileLimits();
+    if (tokens.length > limits.maxFiles) throw new Error(`一則訊息最多 ${limits.maxFiles} 個附件`);
+    // 先逐一上傳附件，取得雲端檔案 id，再送出訊息
+    const fileIds = [];
+    for (const token of tokens) {
+      const f = pickedFiles.get(token);
+      if (!f) throw new Error('附件已失效，請重新選擇檔案');
+      const buf = await fs.promises.readFile(f.path).catch(() => { throw new Error(`讀不到「${f.name}」，檔案可能已被移動或刪除`); });
+      if (buf.length > limits.maxFileMB * 1024 * 1024) throw new Error(`「${f.name}」超過 ${limits.maxFileMB} MB 上限`);
+      const up = await api.call('upload', { name: f.name, mime: mimeOf(f.name), data: buf.toString('base64') }, { timeout: 180000 });
+      fileIds.push(up.file.id);
+    }
+    const res = await api.call('send', {
+      text: payload.text, targetType: payload.targetType, targets: payload.targets, priority: payload.priority, fileIds
+    });
+    tokens.forEach((t) => pickedFiles.delete(t));
     pollOnce(true);
     return res.id;
+  });
+
+  handle('file:pick', async () => {
+    const limits = fileLimits();
+    const r = await dialog.showOpenDialog(mainWin, { title: '選擇要附加的檔案', properties: ['openFile', 'multiSelections'] });
+    if (r.canceled) return { accepted: [], rejected: [] };
+    const accepted = [], rejected = [];
+    for (const p of r.filePaths) {
+      const name = path.basename(p);
+      const ext = path.extname(name).slice(1).toLowerCase();
+      let size = 0;
+      try { size = fs.statSync(p).size; } catch { rejected.push({ name, reason: '讀不到檔案' }); continue; }
+      if (limits.blockedExt.includes(ext)) rejected.push({ name, reason: `基於安全考量，不能傳送 .${ext} 檔案` });
+      else if (!size) rejected.push({ name, reason: '檔案是空的' });
+      else if (size > limits.maxFileMB * 1024 * 1024) rejected.push({ name, reason: `超過 ${limits.maxFileMB} MB` });
+      else {
+        const token = Math.random().toString(36).slice(2) + Date.now().toString(36);
+        pickedFiles.set(token, { path: p, name, size });
+        accepted.push({ token, name, size });
+      }
+    }
+    return { accepted, rejected };
+  });
+
+  handle('file:forget', (token) => { pickedFiles.delete(token); });
+
+  handle('file:download', async (msgId, fileId) => {
+    const msg = store.data.messages[msgId];
+    const info = msg && (msg.files || []).find((f) => f.id === fileId);
+    if (!info) throw new Error('找不到這個附件');
+    const r = await dialog.showSaveDialog(mainWin, {
+      title: '儲存附件',
+      defaultPath: path.join(app.getPath('downloads'), info.name)
+    });
+    if (r.canceled || !r.filePath) return null;
+    const res = await api.call('download', { msgId, fileId }, { timeout: 180000 });
+    await fs.promises.writeFile(r.filePath, Buffer.from(res.data, 'base64'));
+    shell.showItemInFolder(r.filePath);
+    return r.filePath;
   });
 
   handle('directory', async () => (await api.call('directory')).users);
@@ -366,6 +480,8 @@ function registerIpc() {
     }
     if (typeof settings.sound === 'boolean') s.sound = settings.sound;
     if (typeof settings.autoStart === 'boolean') { s.autoStart = settings.autoStart; applyAutoStart(); }
+    if (['ask', 'hide', 'quit'].includes(settings.closeAction)) s.closeAction = settings.closeAction;
+    if (typeof settings.trayMode === 'boolean' && settings.trayMode !== s.trayMode) { s.trayMode = settings.trayMode; applyTrayMode(); }
     store.save();
     evaluate();
   });
@@ -373,6 +489,33 @@ function registerIpc() {
   handle('open:external', (url) => openExternal(url));
   handle('open:main', (tab) => openMain(tab));
   handle('popup:close', () => { popupQueue = []; hidePopup(); });
+}
+
+/* ───────────────────────── 附件 ───────────────────────── */
+
+const DEFAULT_BLOCKED_EXT = ['exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'pif', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh',
+  'ps1', 'psm1', 'hta', 'cpl', 'msc', 'jar', 'lnk', 'reg', 'dll', 'sys', 'appx', 'msix', 'iso', 'img', 'vhd', 'vhdx'];
+
+/** 附件限制以後台 Config 為準，後台還沒更新時用預設值 */
+function fileLimits() {
+  const c = (store && store.data.serverConfig) || {};
+  return {
+    maxFileMB: c.maxFileMB || 10,
+    maxFiles: c.maxFiles || 3,
+    blockedExt: Array.isArray(c.blockedExt) ? c.blockedExt : DEFAULT_BLOCKED_EXT
+  };
+}
+
+const MIME = {
+  pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  odt: 'application/vnd.oasis.opendocument.text', ods: 'application/vnd.oasis.opendocument.spreadsheet',
+  txt: 'text/plain', csv: 'text/csv', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif',
+  webp: 'image/webp', mp3: 'audio/mpeg', mp4: 'video/mp4', zip: 'application/zip'
+};
+function mimeOf(name) {
+  return MIME[path.extname(name).slice(1).toLowerCase()] || 'application/octet-stream';
 }
 
 /* ───────────────────────── 其他 ───────────────────────── */
@@ -417,13 +560,15 @@ if (!app.requestSingleInstanceLock()) {
     api = new Api(cfg, auth);
     store = new Store();
 
-    createTray();
     createMain();
+    applyTrayMode();
     applyAutoStart();
     setupAutoUpdate();
 
     const needsAttention = !auth.isSignedIn() || !store.data.user || store.data.user.status !== 'active';
     if (needsAttention) mainWin.once('ready-to-show', () => mainWin.show());
+    // 不常駐系統匣時，開機啟動也要在工作列留一個縮小的視窗，否則使用者找不到程式
+    else if (!trayEnabled()) mainWin.once('ready-to-show', () => { mainWin.showInactive(); mainWin.minimize(); });
 
     if (auth.isSignedIn()) pollOnce(true);
     setInterval(evaluate, 10000);

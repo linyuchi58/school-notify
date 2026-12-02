@@ -1,5 +1,5 @@
 // 主視窗與通知卡片共用的小工具
-/* exported el, linkify, fmtTime, PRIORITY, SNOOZE_STEPS, snoozeLabel, targetLabel, beep, roleLabel, statusLabel */
+/* exported fmtSize, el, linkify, fmtTime, PRIORITY, SNOOZE_STEPS, snoozeLabel, targetLabel, beep, roleLabel, statusLabel */
 
 const PRIORITY = {
   normal: { label: '一般', cls: 'p-normal' },
@@ -53,6 +53,11 @@ function linkify(text) {
   }
   if (last < text.length) frag.append(document.createTextNode(text.slice(last)));
   return frag;
+}
+
+function fmtSize(bytes) {
+  if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
+  return Math.max(1, Math.round(bytes / 1024)) + ' KB';
 }
 
 function fmtTime(ms) {

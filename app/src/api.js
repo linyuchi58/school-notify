@@ -7,10 +7,10 @@ class Api {
     this.auth = auth;
   }
 
-  async call(action, payload = {}) {
+  async call(action, payload = {}, opts = {}) {
     const idToken = await this.auth.getIdToken();
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 30000);
+    const timer = setTimeout(() => controller.abort(), opts.timeout || 30000);
     let text;
     try {
       // GAS 會先回 302 轉址，fetch 會自動跟隨並改用 GET 取回結果

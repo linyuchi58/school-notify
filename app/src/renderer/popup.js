@@ -1,4 +1,4 @@
-/* global linkify, fmtTime, PRIORITY, SNOOZE_STEPS, snoozeLabel, beep */
+/* global el, linkify, fmtTime, PRIORITY, SNOOZE_STEPS, snoozeLabel, beep */
 const $ = (s) => document.querySelector(s);
 let current = null;
 
@@ -17,7 +17,9 @@ window.api.onPopup(({ msg, more, sound }) => {
     (msg.state && msg.state.reminded ? '（再次提醒）' : '');
   $('#sender').textContent = msg.senderName || msg.senderEmail;
   $('#time').textContent = fmtTime(msg.createdAt);
-  $('#text').replaceChildren(linkify(msg.text));
+  const n = (msg.files || []).length;
+  $('#text').replaceChildren(linkify(msg.text || ''),
+    n ? el('div', { style: 'margin-top:6px;color:#555;font-size:13px' }, `📎 附件 ${n} 個（按「開啟訊息中心」下載）`) : '');
   $('#more').textContent = more ? `還有 ${more} 則` : '';
   if (changed) { $('#snooze').hidden = true; $('#btn-snooze').textContent = '⏰ 延後'; }
   if (sound) beep(msg.priority === 'urgent');
