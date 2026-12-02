@@ -62,7 +62,10 @@ function setup() {
   ensureCleanupTrigger_();
   clearCaches_();
   bumpVersion_();
-  SpreadsheetApp.getUi().alert('設定完成。\n\n請到 Config 工作表填入 clientIds，然後部署為網頁應用程式。\n附件會存放在你雲端硬碟的「' + FILES_FOLDER_NAME + '」資料夾。');
+  // 不用 alert：alert 會等使用者在試算表按「確定」，從 Apps Script 編輯器執行時看起來像一直在轉圈
+  var done = '設定完成。附件存放在雲端硬碟的「' + FILES_FOLDER_NAME + '」資料夾。修改程式後記得到「管理部署作業」發佈新版本。';
+  console.log(done);
+  try { SpreadsheetApp.getActiveSpreadsheet().toast(done, '校園訊息', 10); } catch (e) { /* 沒開試算表時略過 */ }
 }
 
 function onOpen() {
