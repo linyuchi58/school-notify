@@ -5,6 +5,91 @@
 - 次版號：新增功能或頁面
 - 修訂號：修正錯誤、文字、樣式微調
 
+## v0.7.1 — 2026-12-02
+新增
+- 「發佈新版.cmd」一鍵發佈：依序存檔上傳程式碼（commit、tag、push）→ 打包安裝檔 → 在 GitHub 建立 Release（說明取自 CHANGELOG 這一版的內容）→ 上傳安裝檔（檔名 school-notify-setup-版本.exe）
+  - 第一次執行會開啟 GitHub 建立存取權杖的頁面並說明怎麼設定；權杖以 Windows 帳號加密保存在 %APPDATA%\school-notify-publish，不在專案資料夾、不會上傳 GitHub
+  - 權杖無效或過期會自動清除並請你重新輸入
+  - 同一版本已發佈過時會提醒先把版本號加一號，避免老師收不到更新提醒
+- 發佈後老師電腦（v0.7.0 以上）會自動跳出更新提醒並從 GitHub 下載
+
+影響檔案：publish.ps1（新）、發佈新版.cmd（新）、README.md、app/package.json、VERSION、CHANGELOG.md、HANDOFF.md
+
+## v0.7.0 — 2026-12-02
+新增
+- 新版本自動檢查與提醒：
+  - 程式啟動 30 秒後檢查一次，之後每 6 小時檢查；也可以在「設定」頁按「🔄 檢查新版本」，或在右下角圖示按右鍵選「檢查新版本」
+  - 版本來源有兩個，取較新的：①學校後台 Config 的 latestVersion＋downloadUrl（管理者可自行指定，例如放在雲端硬碟）②GitHub Releases 最新版
+  - 有新版時跳出「更新提醒」視窗：顯示目前版本與新版本、更新說明，並以醒目的黃框列出安裝步驟——
+    先到螢幕右下角常駐程式區找到本程式圖示（附圖示樣子），按右鍵選「結束程式」，並確認工作列沒有開著本程式，再執行安裝檔
+  - 視窗按鈕：⬇ 下載新版安裝檔、現在結束程式（下載完直接關閉本程式）、明天再提醒、略過此版本
+  - 設定為「不常駐右下角」的電腦，會改提示從工作列關閉
+- 後台 Config 新增 latestVersion、downloadUrl、updateNotes 三個設定（需更新後台並執行 setup 才會出現；不填就只看 GitHub）
+
+變更
+- 移除原本的背景自動下載更新（electron-updater 的 checkForUpdatesAndNotify），改由上述提醒視窗引導，避免程式未關閉導致安裝失敗
+
+影響檔案：app/src/updater.js（新）、app/src/renderer/update.html（新）、app/src/renderer/update.js（新）、app/src/main.js、app/src/preload.js、app/src/renderer/app.js、app/src/renderer/index.html、gas/Code.gs、README.md、app/package.json
+
+## v0.6.0 — 2026-12-02
+改善（訊息顯示介面重新設計，參考校園即時無聲廣播軟體）
+- 右下角通知卡片：
+  - 改為圓角浮動卡片並有陰影，新訊息從右側滑入
+  - 標題列依重要程度換色並標示類型：藍色「📢 校園公告」、橘色「❗ 重要通知」、紅色「🚨 緊急廣播」（緊急會有紅框閃爍光暈）
+  - 發訊者頭像（姓名第一個字）、姓名、☎ 分機、時間與發送對象
+  - 訊息內容放大（16 px，緊急 17 px 粗體），以淡色底框標示，容易一眼看清楚
+  - 附件以一行摘要顯示；一般訊息底部有 30 秒自動收起的倒數條
+  - 按鈕改為「✓ 知道了」「⏰ 稍後提醒」，複製與開啟訊息中心改成小圖示；Enter＝知道了、Esc＝先關閉
+  - 卡片加大為約 440×300
+- 訊息中心收件匣：
+  - 上方新增篩選：全部／未讀／重要・緊急（附數量）
+  - 依日期分組：今天、昨天、12月1日（一）
+  - 每則訊息改為頭像＋姓名＋分機＋重要程度標籤＋時間（滑鼠停留顯示完整日期時間）＋發送對象
+  - 未讀訊息以淡藍底、左側色條、藍色時間與圓點標示；重要為橘色、緊急為紅色
+  - 附件改為檔案方塊，依類型顯示圖示（PDF、Word、Excel、簡報、圖片…）與大小
+  - 操作按鈕改為較低調的文字按鈕，刪除與強制刪除放右側，避免誤按
+  - 點一下未讀訊息的空白處即可標為已讀
+
+影響檔案：app/src/main.js、app/src/renderer/common.js、app/src/renderer/app.js、app/src/renderer/index.html、app/src/renderer/popup.html、app/src/renderer/popup.js、app/src/renderer/style.css、app/package.json
+
+## v0.5.0 — 2026-12-02
+新增
+- 「設定」頁新增「我的分機」欄位（只有可張貼與管理者看得到）。
+- 發出的訊息會帶上發訊者當時的分機，以黃底「☎ 分機 123」醒目顯示在：訊息中心每則訊息的發訊者旁、右下角通知卡片、管理頁訊息列表。
+- 發送訊息頁下方顯示「收件人會看到：☎ 分機 123」；還沒設定時提醒並可一鍵前往設定。
+- 分機只能包含數字與 # * - 符號，最多 12 個字（前後端都會檢查）。
+
+後台
+- Users 工作表新增 ext 欄（第 9 欄）、Messages 工作表新增 senderExt 欄（第 13 欄）；新增 setExt 操作。
+- 需要更新後台：貼上新版 gas/Code.gs → 執行 setup（補欄位標題）→ 管理部署作業發佈新版本。後台未更新時，儲存分機會提示「後台尚未更新」。
+- 分機是在送出當下記錄在訊息上；之後改分機，不會改到舊訊息。
+
+影響檔案：gas/Code.gs、app/src/main.js、app/src/preload.js、app/src/renderer/app.js、app/src/renderer/common.js、app/src/renderer/index.html、app/src/renderer/popup.html、app/src/renderer/popup.js、app/src/renderer/style.css、app/package.json
+
+## v0.4.0 — 2026-12-02
+新增
+- 圖片附件（jpg、png、gif、webp、bmp）點一下直接開啟看圖視窗：
+  - 紅筆、螢光筆、橡皮擦（只擦標記，不會擦到圖片），筆的粗細分細／中／粗
+  - 復原（Ctrl+Z）、清除全部標記
+  - 複製（含標記，可直接貼到 Word、LINE）、下載（有標記時存成「原檔名_標註.png」，沒標記時存原檔）、關閉（Esc）
+  - 非圖片附件維持原本的下載方式
+- 文字訊息加上「📋 複製」按鈕（訊息中心的每則訊息、右下角通知卡片都有）
+- 發送訊息頁右側新增「常用區」，參考剪貼簿工具的版面：
+  - 上方「常用訊息」、下方「常用名單」，中間分隔線可上下拖曳調整大小，會記住位置
+  - 搜尋、☆ 置頂、✎ 編輯、✕ 刪除；點一下就套用
+  - 常用訊息：可新增，或把目前輸入的內容「存目前內容」
+  - 常用名單：在左邊選好群組或指定人員後「＋ 存目前對象」，之後點一下就套用為接收對象
+  - 內建 24 則台灣國小校園常見廣播範本（找學生、找導師、研習、會議、雨天備案、抬餐、路隊、家長送東西、防災演練、停電停水…）
+  - 範本中要填的地方用【】標示；套用後自動選取第一個【】，直接打字取代，按 Tab 跳到下一個【】
+  - 送出時若還有【】沒填，會先提醒
+  - 「還原內建範本」可把刪掉的內建範本加回來，自己新增的不受影響
+- 主視窗預設加寬，讓常用區可以放在右側；視窗太窄時常用區改到上方
+
+說明
+- 常用訊息與常用名單存在各自的電腦上（data.json），換帳號登入也會保留；不會同步到其他電腦。
+
+影響檔案：app/src/main.js、app/src/store.js、app/src/preload.js、app/src/templates.js（新）、app/src/renderer/app.js、app/src/renderer/fav.js（新）、app/src/renderer/viewer.html（新）、app/src/renderer/viewer.js（新）、app/src/renderer/index.html、app/src/renderer/popup.html、app/src/renderer/popup.js、app/src/renderer/style.css、app/package.json、README.md
+
 ## v0.3.2 — 2026-12-02
 修正
 - 儲存版本.cmd：從 GitHub 下載的新副本沒有設定作者名稱，git 拒絕存檔（Please tell me who you are）。現在會自動設定為 linyuchi58。

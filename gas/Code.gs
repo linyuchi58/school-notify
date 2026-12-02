@@ -10,9 +10,9 @@
  */
 
 var SHEET = { users: 'Users', messages: 'Messages', config: 'Config', audit: 'AuditLog' };
-var USER_HEADERS = ['email', 'name', 'role', 'groups', 'status', 'createdAt', 'lastSeen', 'note'];
+var USER_HEADERS = ['email', 'name', 'role', 'groups', 'status', 'createdAt', 'lastSeen', 'note', 'ext'];
 var MSG_HEADERS = ['id', 'createdAt', 'senderEmail', 'senderName', 'text', 'targetType', 'targets',
-  'priority', 'forceDeleted', 'forceDeletedAt', 'forceDeletedBy', 'files'];
+  'priority', 'forceDeleted', 'forceDeletedAt', 'forceDeletedBy', 'files', 'senderExt'];
 var AUDIT_HEADERS = ['time', 'actor', 'action', 'detail'];
 var CONFIG_DEFAULTS = [
   ['clientIds', '', 'Google OAuth「桌面應用程式」用戶端 ID，多個用逗號分隔（必填）'],
@@ -23,6 +23,9 @@ var CONFIG_DEFAULTS = [
   ['messageDays', '30', '桌面端顯示最近幾天的訊息'],
   ['groups', '全體教師,低年級,中年級,高年級,行政,科任,教室', '可選的群組名稱，逗號分隔'],
   ['maxFileMB', '10', '附件：單一檔案大小上限（MB），建議不超過 10'],
+  ['latestVersion', '', '新版提醒：最新版本號（例：0.7.0）；與 downloadUrl 都填了才會提醒'],
+  ['downloadUrl', '', '新版提醒：安裝檔下載網址（GitHub Releases 或雲端硬碟分享連結）'],
+  ['updateNotes', '', '新版提醒：這次更新的簡短說明（可空白）'],
   ['maxFiles', '3', '附件：一則訊息最多幾個檔案'],
   ['fileDays', '30', '附件：保留幾天，之後每天凌晨自動移到垃圾桶']
 ];
@@ -53,11 +56,9 @@ function setup() {
       setConfig_('adminEmails', admins ? admins + ',' + me : me);
     }
   }
-  // 舊版的 Messages 工作表補上 files 欄位標題
-  var msh = ss.getSheetByName(SHEET.messages);
-  if (msh.getRange(1, MSG_HEADERS.length).getValue() !== 'files') {
-    msh.getRange(1, MSG_HEADERS.length).setValue('files').setFontWeight('bold');
-  }
+  // 舊版工作表補上新欄位的標題（files、senderExt、ext）
+  addMissingHeaders_(ss.getSheetByName(SHEET.messages), MSG_HEADERS);
+  addMissingHeaders_(ss.getSheetByName(SHEET.users), USER_HEADERS);
   filesFolder_(); // 建立附件資料夾（第一次會要求雲端硬碟權限）
   ensureCleanupTrigger_();
   clearCaches_();
@@ -119,6 +120,7 @@ function route_(req) {
     case 'send':            return send_(user, req);
     case 'upload':          requireRole_(user, ['admin', 'poster']); return upload_(user, req);
     case 'download':        return download_(user, req);
+    case 'setExt':          requireRole_(user, ['admin', 'poster']); return setExt_(user, req.ext);
     case 'directory':       requireRole_(user, ['admin', 'poster']); return { ok: true, users: directory_() };
     case 'adminListUsers':  requireRole_(user, ['admin']); return { ok: true, users: getUsers_(true).map(publicUser_) };
     case 'adminUpdateUser': requireRole_(user, ['admin']); return adminUpdateUser_(user, req.user);
@@ -177,7 +179,8 @@ function getUsers_(fresh) {
       role: ROLES.indexOf(String(r[2])) >= 0 ? String(r[2]) : 'reader',
       groups: String(r[3] || '').split(',').map(trim_).filter(Boolean),
       status: STATUSES.indexOf(String(r[4])) >= 0 ? String(r[4]) : 'pending',
-      lastSeen: r[6] instanceof Date ? r[6].getTime() : null
+      lastSeen: r[6] instanceof Date ? r[6].getTime() : null,
+      ext: String(r[8] || '')
     });
   }
   try { cache.put('users', JSON.stringify(users), CACHE_USERS_SEC); } catch (e) { /* 太大就不快取 */ }
@@ -230,12 +233,32 @@ function touchLastSeen_(user) {
 }
 
 function publicUser_(u) {
-  return { email: u.email, name: u.name, role: u.role, groups: u.groups, status: u.status, lastSeen: u.lastSeen || null };
+  return { email: u.email, name: u.name, role: u.role, groups: u.groups, status: u.status, lastSeen: u.lastSeen || null, ext: u.ext || '' };
 }
 
 function directory_() {
   return getUsers_(false).filter(function (u) { return u.status === 'active'; })
     .map(function (u) { return { email: u.email, name: u.name, groups: u.groups }; });
+}
+
+/** 設定自己的分機號碼（會顯示在之後發出的訊息上） */
+function setExt_(user, ext) {
+  ext = String(ext || '').trim();
+  if (ext.length > 12 || !/^[0-9#*\-\s]*$/.test(ext)) throw new Error('分機號碼只能包含數字，以及 # * - 符號，最多 12 個字');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var u = findUser_(getUsers_(true), user.email);
+    if (!u) throw new Error('找不到使用者');
+    var sh = sheet_(SHEET.users);
+    if (sh.getRange(1, 9).getValue() !== 'ext') sh.getRange(1, 9).setValue('ext').setFontWeight('bold');
+    sh.getRange(u.row, 9).setValue(ext);
+    audit_(user.email, 'setExt', ext);
+    clearCaches_();
+  } finally {
+    lock.releaseLock();
+  }
+  return { ok: true, ext: ext };
 }
 
 function adminUpdateUser_(actor, input) {
@@ -322,7 +345,8 @@ function readMessages_() {
       forceDeleted: r[8] === true || String(r[8]).toUpperCase() === 'TRUE',
       forceDeletedAt: r[9] instanceof Date ? r[9].getTime() : null,
       forceDeletedBy: String(r[10] || ''),
-      files: parseFiles_(r[11])
+      files: parseFiles_(r[11]),
+      senderExt: String(r[12] || '')
     });
   }
   try { cache.put('msgs_' + ver, JSON.stringify(list), 300); } catch (e) { /* 超過 100KB 就不快取 */ }
@@ -331,7 +355,7 @@ function readMessages_() {
 
 function stripMsg_(m) {
   return { id: m.id, createdAt: m.createdAt, senderEmail: m.senderEmail, senderName: m.senderName,
-    text: m.text, targetType: m.targetType, targets: m.targets, priority: m.priority, files: m.files };
+    text: m.text, targetType: m.targetType, targets: m.targets, priority: m.priority, files: m.files, senderExt: m.senderExt };
 }
 
 function parseFiles_(v) {
@@ -368,7 +392,7 @@ function send_(user, req) {
   lock.waitLock(10000);
   try {
     sheet_(SHEET.messages).appendRow([id, new Date(), user.email, user.name, text, targetType,
-      targets.join(','), priority, false, '', '', files.length ? JSON.stringify(files) : '']);
+      targets.join(','), priority, false, '', '', files.length ? JSON.stringify(files) : '', user.ext || '']);
     files.forEach(function (f) { markFileSent_(f.id, id); });
     audit_(user.email, 'send', id + ' → ' + targetType + ':' + targets.join(',') +
       (files.length ? '（附件 ' + files.length + ' 個）' : ''));
@@ -532,7 +556,10 @@ function clientConfig_() {
     maxFileMB: Number(getConfig_('maxFileMB')) || 10,
     maxFiles: Number(getConfig_('maxFiles')) || 3,
     fileDays: Number(getConfig_('fileDays')) || 30,
-    blockedExt: BLOCKED_EXT
+    blockedExt: BLOCKED_EXT,
+    latestVersion: getConfig_('latestVersion'),
+    downloadUrl: getConfig_('downloadUrl'),
+    updateNotes: getConfig_('updateNotes')
   };
 }
 
@@ -588,6 +615,14 @@ function ensureSheet_(ss, name, headers) {
     sh.getRange(1, 1, 1, headers.length).setFontWeight('bold');
   }
   return sh;
+}
+
+function addMissingHeaders_(sh, headers) {
+  if (!sh) return;
+  var cur = sh.getRange(1, 1, 1, headers.length).getValues()[0];
+  headers.forEach(function (h, i) {
+    if (!cur[i]) sh.getRange(1, i + 1).setValue(h).setFontWeight('bold');
+  });
 }
 
 function trim_(s) { return String(s).trim(); }

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+  <title>看圖</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    html, body { background: #2b2f36; overflow: hidden; }
+    body { display: flex; flex-direction: column; height: 100vh; }
+    .tools {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+      background: #1e2a3a; color: #fff; padding: 8px 10px;
+    }
+    .tools .btn { background: #2f3d50; color: #fff; border-color: #44546a; }
+    .tools .btn:hover { background: #3a4b62; }
+    .tools .btn.active { background: #1d6fd8; border-color: #1d6fd8; }
+    .tools .sep { width: 1px; align-self: stretch; background: #44546a; margin: 0 4px; }
+    .tools .spacer { flex: 1; }
+    .tools .name { font-size: 13px; color: #c9d3df; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sizes { display: inline-flex; gap: 2px; }
+    .sizes .btn { padding: 3px 8px; }
+    .stage { flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 12px; }
+    .wrap { position: relative; display: inline-block; line-height: 0; box-shadow: 0 4px 24px rgba(0,0,0,.4); }
+    #base { max-width: calc(100vw - 24px); max-height: calc(100vh - 80px); background: #fff; }
+    #ink { position: absolute; left: 0; top: 0; width: 100%; height: 100%; touch-action: none; }
+    #ink.drawing { cursor: crosshair; }
+    .loading { color: #c9d3df; }
+  </style>
+</head>
+<body>
+  <div class="tools">
+    <button class="btn small" data-tool="pen" title="紅筆">🖊 紅筆</button>
+    <button class="btn small" data-tool="marker" title="螢光筆">🖍 螢光筆</button>
+    <button class="btn small" data-tool="eraser" title="橡皮擦（只會擦掉標記，不會擦到圖片）">🧽 橡皮擦</button>
+    <span class="sizes" title="筆的粗細">
+      <button class="btn small" data-size="0.6">細</button>
+      <button class="btn small active" data-size="1">中</button>
+      <button class="btn small" data-size="1.8">粗</button>
+    </span>
+    <button id="btn-undo" class="btn small" title="復原（Ctrl+Z）">↶ 復原</button>
+    <button id="btn-clear" class="btn small" title="清除全部標記">🗑 清除標記</button>
+    <span class="sep"></span>
+    <button id="btn-copy" class="btn small" title="複製圖片（含標記），可直接貼到 Word、LINE 等">📋 複製</button>
+    <button id="btn-save" class="btn small" title="下載（有標記時存成 PNG）">⬇ 下載</button>
+    <span class="spacer"></span>
+    <span id="name" class="name"></span>
+    <button id="btn-close" class="btn small" title="關閉（Esc）">✕ 關閉</button>
+  </div>
+  <div class="stage">
+    <div id="loading" class="loading">載入中…</div>
+    <div id="wrap" class="wrap" hidden>
+      <canvas id="base"></canvas>
+      <canvas id="ink"></canvas>
+    </div>
+  </div>
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="viewer.js"></script>
+</body>
+</html>

@@ -64,10 +64,16 @@
       <div class="panel" id="tab-inbox">
         <header class="panel-head">
           <h2>收件匣</h2>
+          <div class="seg" role="tablist">
+            <button data-filter="all" class="on">全部 <span class="n"></span></button>
+            <button data-filter="unread">未讀 <span class="n"></span></button>
+            <button data-filter="important">重要／緊急 <span class="n"></span></button>
+          </div>
+          <span class="msg-sp"></span>
           <div class="row gap">
             <span id="quiet-flag" class="chip quiet" hidden>🔕 靜音時段中</span>
-            <button id="btn-readall" class="btn small">全部標為已讀</button>
-            <button id="btn-refresh" class="btn small">重新整理</button>
+            <button id="btn-readall" class="btn small">✓ 全部標為已讀</button>
+            <button id="btn-refresh" class="btn small">⟳ 重新整理</button>
           </div>
         </header>
         <div id="inbox-list" class="list"></div>
@@ -82,12 +88,13 @@
       </div>
 
       <!-- 發送 -->
-      <div class="panel" id="tab-compose" hidden>
+      <div class="panel wide" id="tab-compose" hidden>
         <header class="panel-head"><h2>發送訊息</h2></header>
+        <div class="compose-wrap">
         <div class="form">
           <label class="field">
             <span>訊息內容 <span class="muted small">（網址會自動變成可點擊的連結）</span></span>
-            <textarea id="c-text" rows="7" maxlength="5000" placeholder="輸入訊息…"></textarea>
+            <textarea id="c-text" rows="7" maxlength="5000" placeholder="輸入訊息…，或從右邊「常用訊息」點一則套用。【】是要填的地方，按 Tab 可跳到下一個【】"></textarea>
           </label>
 
           <div class="field">
@@ -123,6 +130,50 @@
             <button id="btn-send" class="btn primary">送出</button>
             <span id="c-status" class="muted small"></span>
           </div>
+          <div class="row gap small ext-hint">
+            <span>收件人會看到：</span><span id="c-ext-text"></span>
+            <button id="c-ext-set" class="linkbtn dark">設定分機</button>
+          </div>
+        </div>
+
+        <!-- 常用訊息與常用名單 -->
+        <aside class="fav" id="fav">
+          <input id="fav-search" type="search" placeholder="🔍 搜尋常用訊息或名單…">
+          <section class="fav-sec" id="fav-msg-sec">
+            <div class="fav-head">
+              <span>📝 常用訊息 <span id="fav-msg-count" class="muted small"></span></span>
+              <span class="spacer"></span>
+              <button id="btn-tpl-add" class="btn small" title="新增一則常用訊息">＋ 新增</button>
+              <button id="btn-tpl-save" class="btn small" title="把左邊目前輸入的內容存成常用訊息">存目前內容</button>
+            </div>
+            <div id="fav-msg-list" class="fav-list"></div>
+          </section>
+          <div id="fav-split" class="fav-split" title="上下拖曳調整大小">⋯</div>
+          <section class="fav-sec grow">
+            <div class="fav-head">
+              <span>👥 常用名單 <span id="fav-list-count" class="muted small"></span></span>
+              <span class="spacer"></span>
+              <button id="btn-list-save" class="btn small" title="把左邊目前選的接收對象存成名單">＋ 存目前對象</button>
+            </div>
+            <div id="fav-list-list" class="fav-list"></div>
+          </section>
+          <div class="fav-foot muted small">
+            點一下套用・☆ 置頂・✎ 編輯
+            <button id="btn-tpl-restore" class="linkbtn" title="把刪掉的內建廣播範本加回來">還原內建範本</button>
+          </div>
+        </aside>
+        </div>
+
+        <dialog id="fav-dialog" class="fav-dialog">
+          <h3 id="fd-title"></h3>
+          <input id="fd-name" placeholder="名單名稱，例如：低年級導師">
+          <div id="fd-summary" class="muted small"></div>
+          <textarea id="fd-text" rows="6" maxlength="5000" placeholder="訊息內容。要填的地方用【】標示，例如：請【班級】導師到【處室】"></textarea>
+          <div class="row gap end">
+            <button id="fd-cancel" class="btn">取消</button>
+            <button id="fd-ok" class="btn primary">儲存</button>
+          </div>
+        </dialog>
         </div>
       </div>
 
@@ -130,6 +181,10 @@
       <div class="panel" id="tab-settings" hidden>
         <header class="panel-head"><h2>設定</h2></header>
         <div class="form">
+          <div class="field" data-role="poster">
+            <span>我的分機 <span class="muted small">— 會醒目顯示在你發出的每則訊息上，方便同仁回電</span></span>
+            <input id="s-ext" maxlength="12" inputmode="tel" placeholder="例如：123" style="max-width: 200px">
+          </div>
           <div class="field">
             <span>靜音時段 <span class="muted small">— 這些時間收到訊息，只在螢幕左上角顯示黃底紅色閃爍小圖示（緊急訊息除外）</span></span>
             <div id="quiet-list"></div>
@@ -159,6 +214,7 @@
           <div class="row gap">
             <button id="btn-signout" class="btn ghost">登出</button>
             <span id="s-version" class="muted small"></span>
+            <button id="btn-check-update" class="btn small">🔄 檢查新版本</button>
           </div>
         </div>
       </div>
@@ -200,5 +256,6 @@
 
   <script src="common.js"></script>
   <script src="app.js"></script>
+  <script src="fav.js"></script>
 </body>
 </html>

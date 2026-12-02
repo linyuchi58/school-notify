@@ -1,10 +1,12 @@
 // 校園訊息通知 — 主程式
-const { app, BrowserWindow, Tray, Menu, ipcMain, shell, screen, nativeImage, powerMonitor, dialog } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, shell, screen, nativeImage, powerMonitor, dialog, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Auth, AuthError } = require('./auth');
 const { Api } = require('./api');
 const { Store, isQuiet } = require('./store');
+const { builtinTemplates } = require('./templates');
+const { Updater } = require('./updater');
 
 const ASSETS = path.join(__dirname, '..', 'assets');
 const RENDERER = path.join(__dirname, 'renderer');
@@ -17,6 +19,7 @@ let pollTimer = null, polling = false, online = false, lastError = '';
 let popupQueue = [];
 let popupHideTimer = null;
 let quitting = false;
+let updater = null, updateWin = null;
 const pickedFiles = new Map(); // 選好但尚未送出的附件：token → { path, name, size }
 
 /* ───────────────────────── 設定檔 ───────────────────────── */
@@ -57,6 +60,8 @@ function snapshot() {
     lastError,
     quiet: isQuiet(d.settings.quietRanges),
     unread: store.unreadIds().length,
+    templates: d.templates,
+    lists: d.lists,
     appVersion: app.getVersion()
   };
 }
@@ -175,6 +180,7 @@ function updateTray() {
     { label: '開啟訊息中心', click: openMain },
     { label: '全部標為已讀', enabled: n > 0, click: () => { store.markAllRead(); hidePopup(); broadcast(); } },
     { label: '立即檢查新訊息', enabled: !!(auth && auth.isSignedIn()), click: () => pollOnce(true) },
+    { label: '檢查新版本', click: () => manualUpdateCheck() },
     { type: 'separator' },
     { label: '結束程式', click: quitApp }
   ]));
@@ -183,9 +189,10 @@ function updateTray() {
 /* ───────────────────────── 主視窗 ───────────────────────── */
 
 function createMain() {
+  const wa = screen.getPrimaryDisplay().workArea;
   mainWin = new BrowserWindow({
-    width: 980,
-    height: 700,
+    width: Math.min(1220, wa.width - 40),
+    height: Math.min(760, wa.height - 40),
     minWidth: 720,
     minHeight: 500,
     show: false,
@@ -269,11 +276,15 @@ function openExternal(url) {
 /* ───────────────────────── 通知卡片（右下角） ───────────────────────── */
 
 function createPopup() {
+  // 透明視窗：卡片本身有圓角與陰影
   popupWin = new BrowserWindow({
-    width: 380,
-    height: 230,
+    width: 456,
+    height: 318,
     show: false,
     frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
     resizable: false,
     movable: true,
     skipTaskbar: true,
@@ -306,7 +317,7 @@ function showPopup(withSound) {
 
   const wa = screen.getPrimaryDisplay().workArea;
   const [w, h] = popupWin.getSize();
-  popupWin.setPosition(wa.x + wa.width - w - 12, wa.y + wa.height - h - 12);
+  popupWin.setPosition(wa.x + wa.width - w - 4, wa.y + wa.height - h - 4);
   if (msg.priority === 'urgent') { popupWin.show(); popupWin.focus(); } else popupWin.showInactive();
 
   // 一般訊息 30 秒後自動收起（仍為未讀，系統匣會顯示數量）；重要與緊急訊息要使用者自己關閉
@@ -450,17 +461,96 @@ function registerIpc() {
 
   handle('file:forget', (token) => { pickedFiles.delete(token); });
 
+  // 圖片附件：下載後開在看圖視窗（可標註、複製、下載）
+  handle('file:view', async (msgId, fileId) => {
+    const info = findAttachment(msgId, fileId);
+    const data = await fetchAttachment(msgId, fileId);
+    openViewer({ name: info.name, mime: mimeOf(info.name), data: data.toString('base64'), msgId, fileId });
+  });
+
+  handle('viewer:copy', (pngDataUrl) => {
+    const img = nativeImage.createFromDataURL(String(pngDataUrl));
+    if (img.isEmpty()) throw new Error('複製失敗');
+    clipboard.writeImage(img);
+  });
+
+  handle('viewer:save', async (msgId, fileId, pngDataUrl) => {
+    const info = findAttachment(msgId, fileId);
+    const annotated = !!pngDataUrl;
+    // 有標註就存成 PNG（原圖＋標註），沒標註就存原始檔
+    const name = annotated ? info.name.replace(/\.[^.]+$/, '') + '_標註.png' : info.name;
+    const r = await dialog.showSaveDialog({ title: '儲存圖片', defaultPath: path.join(app.getPath('downloads'), name) });
+    if (r.canceled || !r.filePath) return null;
+    const buf = annotated
+      ? Buffer.from(String(pngDataUrl).replace(/^data:image\/png;base64,/, ''), 'base64')
+      : await fetchAttachment(msgId, fileId);
+    await fs.promises.writeFile(r.filePath, buf);
+    shell.showItemInFolder(r.filePath);
+    return r.filePath;
+  });
+
+  handle('clip:text', (text) => { clipboard.writeText(String(text || '')); });
+
+  handle('update:check', () => manualUpdateCheck());
+  handle('update:action', (action, version) => {
+    const close = () => { if (updateWin && !updateWin.isDestroyed()) updateWin.close(); };
+    if (action === 'download') {
+      const info = updater && updater.latest;
+      if (!info) throw new Error('找不到新版本資訊');
+      openExternal(info.url);
+    } else if (action === 'later') { updater.snooze(version); close(); }
+    else if (action === 'skip') { updater.skip(version); close(); }
+    else if (action === 'quit') quitApp();
+  });
+
+  handle('me:setExt', async (ext) => {
+    try {
+      await api.call('setExt', { ext: String(ext || '') });
+    } catch (e) {
+      if (/未知的操作/.test(e.message)) throw new Error('後台尚未更新到 v0.5.0，請管理者先更新 Apps Script 並發佈新版本');
+      throw e;
+    }
+    await pollOnce(true);
+  });
+
+  // 常用訊息與常用名單
+  handle('fav:templates', (list) => {
+    if (!Array.isArray(list) || list.length > 300) throw new Error('常用訊息資料不正確');
+    store.data.templates = list
+      .filter((t) => t && typeof t.text === 'string' && t.text.trim())
+      .map((t) => ({ id: String(t.id || newId()), text: t.text.slice(0, 5000), pinned: !!t.pinned, builtin: !!t.builtin }));
+    store.save();
+    broadcast();
+  });
+  handle('fav:lists', (list) => {
+    if (!Array.isArray(list) || list.length > 100) throw new Error('常用名單資料不正確');
+    store.data.lists = list
+      .filter((x) => x && ['groups', 'users'].includes(x.targetType) && Array.isArray(x.targets) && x.targets.length)
+      .map((x) => ({
+        id: String(x.id || newId()), name: String(x.name || '未命名名單').slice(0, 40),
+        targetType: x.targetType, targets: x.targets.map(String).slice(0, 500), pinned: !!x.pinned
+      }));
+    store.save();
+    broadcast();
+  });
+  handle('fav:restoreBuiltins', () => {
+    // 把被刪掉的內建範本加回來，自己新增的不動
+    const have = new Set(store.data.templates.map((t) => t.id));
+    const missing = builtinTemplates().filter((t) => !have.has(t.id));
+    store.data.templates = store.data.templates.concat(missing);
+    store.save();
+    broadcast();
+    return missing.length;
+  });
+
   handle('file:download', async (msgId, fileId) => {
-    const msg = store.data.messages[msgId];
-    const info = msg && (msg.files || []).find((f) => f.id === fileId);
-    if (!info) throw new Error('找不到這個附件');
+    const info = findAttachment(msgId, fileId);
     const r = await dialog.showSaveDialog(mainWin, {
       title: '儲存附件',
       defaultPath: path.join(app.getPath('downloads'), info.name)
     });
     if (r.canceled || !r.filePath) return null;
-    const res = await api.call('download', { msgId, fileId }, { timeout: 180000 });
-    await fs.promises.writeFile(r.filePath, Buffer.from(res.data, 'base64'));
+    await fs.promises.writeFile(r.filePath, await fetchAttachment(msgId, fileId));
     shell.showItemInFolder(r.filePath);
     return r.filePath;
   });
@@ -506,13 +596,55 @@ function fileLimits() {
   };
 }
 
+function newId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+function findAttachment(msgId, fileId) {
+  const msg = store.data.messages[msgId];
+  const info = msg && (msg.files || []).find((f) => f.id === fileId);
+  if (!info) throw new Error('找不到這個附件');
+  return info;
+}
+
+// 最近下載的附件暫存在記憶體，重複開啟或存檔不用再下載一次
+const attachmentCache = new Map();
+async function fetchAttachment(msgId, fileId) {
+  if (attachmentCache.has(fileId)) return attachmentCache.get(fileId);
+  const res = await api.call('download', { msgId, fileId }, { timeout: 180000 });
+  const buf = Buffer.from(res.data, 'base64');
+  attachmentCache.set(fileId, buf);
+  while (attachmentCache.size > 5) attachmentCache.delete(attachmentCache.keys().next().value);
+  return buf;
+}
+
+/* ───────────────────────── 看圖視窗 ───────────────────────── */
+
+function openViewer(payload) {
+  const wa = screen.getPrimaryDisplay().workArea;
+  const win = new BrowserWindow({
+    width: Math.min(1100, wa.width - 80),
+    height: Math.min(820, wa.height - 80),
+    minWidth: 520,
+    minHeight: 360,
+    title: payload.name,
+    icon: path.join(ASSETS, 'icon.png'),
+    autoHideMenuBar: true,
+    backgroundColor: '#2b2f36',
+    webPreferences: { preload: PRELOAD, contextIsolation: true, sandbox: true }
+  });
+  win.loadFile(path.join(RENDERER, 'viewer.html'));
+  win.webContents.once('did-finish-load', () => win.webContents.send('viewer', payload));
+  lockNavigation(win);
+}
+
 const MIME = {
   pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   odt: 'application/vnd.oasis.opendocument.text', ods: 'application/vnd.oasis.opendocument.spreadsheet',
   txt: 'text/plain', csv: 'text/csv', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif',
-  webp: 'image/webp', mp3: 'audio/mpeg', mp4: 'video/mp4', zip: 'application/zip'
+  webp: 'image/webp', bmp: 'image/bmp', mp3: 'audio/mpeg', mp4: 'video/mp4', zip: 'application/zip'
 };
 function mimeOf(name) {
   return MIME[path.extname(name).slice(1).toLowerCase()] || 'application/octet-stream';
@@ -524,14 +656,48 @@ function applyAutoStart() {
   if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: !!store.data.settings.autoStart });
 }
 
+/* ───────────────────────── 新版本提醒 ───────────────────────── */
+
 function setupAutoUpdate() {
-  if (!app.isPackaged) return;
-  try {
-    const { autoUpdater } = require('electron-updater');
-    const check = () => autoUpdater.checkForUpdatesAndNotify().catch(() => {});
-    check();
-    setInterval(check, 6 * 3600 * 1000);
-  } catch { /* 沒裝 electron-updater 就略過 */ }
+  // 不再背景自動下載安裝；改為有新版時跳出「更新提醒」視窗，引導使用者先關閉程式再安裝
+  updater = new Updater({ getStore: () => store, show: showUpdateWindow });
+  updater.start();
+}
+
+function showUpdateWindow(info) {
+  const payload = {
+    ...info,
+    trayIcon: nativeImage.createFromPath(path.join(ASSETS, 'tray.png')).resize({ width: 16, height: 16 }).toDataURL(),
+    trayMode: trayEnabled()
+  };
+  if (updateWin && !updateWin.isDestroyed()) {
+    updateWin.webContents.send('update', payload);
+    updateWin.show();
+    updateWin.focus();
+    return;
+  }
+  updateWin = new BrowserWindow({
+    width: 640,
+    height: 640,
+    resizable: true,
+    minimizable: true,
+    maximizable: false,
+    title: '校園訊息通知 — 有新版本',
+    icon: path.join(ASSETS, 'icon.png'),
+    autoHideMenuBar: true,
+    webPreferences: { preload: PRELOAD, contextIsolation: true, sandbox: true }
+  });
+  updateWin.loadFile(path.join(RENDERER, 'update.html'));
+  updateWin.webContents.once('did-finish-load', () => updateWin.webContents.send('update', payload));
+  lockNavigation(updateWin);
+}
+
+async function manualUpdateCheck() {
+  const r = await updater.check(true);
+  if (r.status === 'new') return r;
+  const msg = r.status === 'latest' ? `目前已是最新版本（v${r.current}）。` : '目前無法取得新版本資訊，請稍後再試，或洽管理者。';
+  await dialog.showMessageBox({ type: 'info', title: '檢查新版本', message: msg, buttons: ['確定'], noLink: true });
+  return r;
 }
 
 /* ───────────────────────── 啟動 ───────────────────────── */

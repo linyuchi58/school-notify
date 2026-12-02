@@ -6,39 +6,95 @@
   <title>新訊息</title>
   <link rel="stylesheet" href="style.css">
   <style>
-    html, body { background: #fff; overflow: hidden; }
-    body { display: flex; flex-direction: column; height: 100vh; border: 1px solid #c9d1db; }
-    .bar {
-      -webkit-app-region: drag; display: flex; align-items: center; gap: 8px;
-      background: #1e2a3a; color: #fff; padding: 7px 10px; font-size: 13px;
+    html, body { background: transparent; overflow: hidden; height: 100%; }
+    body { padding: 10px; }
+    .pcard {
+      --accent: #1d4ed8; --accent-soft: #eef4ff;
+      height: 100%; display: flex; flex-direction: column; background: #fff;
+      border-radius: 12px; overflow: hidden; position: relative;
+      box-shadow: 0 8px 28px rgba(15, 23, 42, .28), 0 0 0 1px rgba(15, 23, 42, .08);
     }
-    .bar.p-important { background: var(--important); }
-    .bar.p-urgent { background: var(--urgent); animation: pulse 1s infinite alternate; }
-    @keyframes pulse { from { filter: brightness(1); } to { filter: brightness(1.25); } }
-    .bar .x { -webkit-app-region: no-drag; margin-left: auto; background: none; border: none; color: #fff; cursor: pointer; font-size: 15px; }
-    .meta { padding: 8px 12px 0; display: flex; gap: 8px; align-items: baseline; }
-    .text { flex: 1; overflow: auto; padding: 6px 12px; white-space: pre-wrap; word-break: break-word; line-height: 1.55; }
-    .foot { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line); align-items: center; }
-    .foot .more { margin-left: auto; }
-    .snooze { padding: 6px 12px 0; background: #fffbea; border-top: 1px solid #f1e2a6; }
+    .pcard.p-important { --accent: #d97706; --accent-soft: #fff7e8; }
+    .pcard.p-urgent { --accent: #dc2626; --accent-soft: #fff1f1; box-shadow: 0 8px 28px rgba(220, 38, 38, .35), 0 0 0 2px #dc2626; animation: glow 1.1s ease-in-out infinite alternate; }
+    @keyframes glow { to { box-shadow: 0 8px 34px rgba(220, 38, 38, .6), 0 0 0 3px #ef4444; } }
+    .pcard.enter { animation: enter .28s ease-out; }
+    .pcard.p-urgent.enter { animation: enter .28s ease-out, glow 1.1s ease-in-out .28s infinite alternate; }
+    @keyframes enter { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+    .hd {
+      -webkit-app-region: drag; display: flex; align-items: center; gap: 8px;
+      background: var(--accent); color: #fff; padding: 8px 10px 8px 14px; font-size: 13.5px; letter-spacing: .5px;
+    }
+    .hd-title { font-weight: 700; }
+    .hd-tag { background: rgba(255,255,255,.22); border-radius: 10px; padding: 0 8px; font-size: 12px; }
+    .hd-sp { flex: 1; }
+    .hd-count { font-size: 12px; opacity: .9; }
+    .hd-x { -webkit-app-region: no-drag; background: none; border: none; color: #fff; cursor: pointer; font-size: 15px; width: 26px; height: 26px; border-radius: 6px; }
+    .hd-x:hover { background: rgba(255,255,255,.2); }
+
+    .who { display: flex; align-items: center; gap: 10px; padding: 12px 14px 6px; }
+    .who-name { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15.5px; flex-wrap: wrap; }
+    .who-sub { color: var(--muted); font-size: 12.5px; margin-top: 1px; }
+
+    .body {
+      flex: 1; overflow: auto; margin: 4px 14px 0; padding: 10px 12px; border-radius: 8px;
+      background: var(--accent-soft); border-left: 3px solid var(--accent);
+      white-space: pre-wrap; word-break: break-word; line-height: 1.65; font-size: 16px;
+    }
+    .p-urgent .body { font-weight: 600; font-size: 17px; }
+    .att { margin: 6px 14px 0; font-size: 12.5px; color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .snooze { margin: 8px 14px 0; padding: 6px 10px; background: #fffbea; border: 1px solid #f1e2a6; border-radius: 8px; }
+
+    .ft { display: flex; align-items: center; gap: 6px; padding: 10px 14px 12px; }
+    .b-primary { background: var(--accent); color: #fff; border: none; border-radius: 7px; padding: 7px 18px; font-weight: 700; cursor: pointer; }
+    .b-primary:hover { filter: brightness(1.08); }
+    .b-sec { background: #fff; border: 1px solid #d5dbe3; border-radius: 7px; padding: 6px 12px; cursor: pointer; }
+    .b-sec:hover { background: #f3f5f8; }
+    .ft-sp { flex: 1; }
+    .b-icon { background: none; border: 1px solid transparent; border-radius: 7px; width: 34px; height: 32px; cursor: pointer; font-size: 15px; color: #475569; }
+    .b-icon:hover { background: #f1f4f8; border-color: #e2e7ee; }
+
+    .timer { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: transparent; }
+    .timer i { display: block; height: 100%; background: var(--accent); opacity: .55; width: 100%; }
+    .timer.run i { animation: shrink 30s linear forwards; }
+    @keyframes shrink { to { width: 0; } }
   </style>
 </head>
 <body>
-  <div id="bar" class="bar">
-    <span id="title">📢 新訊息</span>
-    <button class="x" id="btn-close" title="關閉（訊息保持未讀）">✕</button>
-  </div>
-  <div class="meta"><strong id="sender"></strong><span id="time" class="muted small"></span></div>
-  <div id="text" class="text"></div>
-  <div id="snooze" class="snooze" hidden>
-    <div class="small">延後 <strong id="snooze-label"></strong> 再提醒</div>
-    <input id="snooze-range" class="slider" type="range" min="0" max="14" step="1" value="3">
-  </div>
-  <div class="foot">
-    <button id="btn-ok" class="btn small primary">知道了</button>
-    <button id="btn-snooze" class="btn small">⏰ 延後</button>
-    <button id="btn-open" class="btn small ghost">開啟訊息中心</button>
-    <span id="more" class="more muted small"></span>
+  <div id="card" class="pcard p-normal">
+    <header class="hd">
+      <span id="hd-ic">📢</span>
+      <span id="hd-title" class="hd-title">校園公告</span>
+      <span id="hd-tag" class="hd-tag" hidden>再次提醒</span>
+      <span class="hd-sp"></span>
+      <span id="count" class="hd-count"></span>
+      <button id="btn-close" class="hd-x" title="先關閉（訊息保持未讀）">✕</button>
+    </header>
+
+    <div class="who">
+      <span id="avatar"></span>
+      <div>
+        <div class="who-name"><span id="sender"></span><span id="ext"></span></div>
+        <div id="sub" class="who-sub"></div>
+      </div>
+    </div>
+
+    <div id="text" class="body"></div>
+    <div id="att" class="att" hidden></div>
+
+    <div id="snooze" class="snooze" hidden>
+      <div class="small">延後 <strong id="snooze-label"></strong> 再提醒</div>
+      <input id="snooze-range" class="slider" type="range" min="0" max="14" step="1" value="3">
+    </div>
+
+    <footer class="ft">
+      <button id="btn-ok" class="b-primary">✓ 知道了</button>
+      <button id="btn-snooze" class="b-sec">⏰ 稍後提醒</button>
+      <span class="ft-sp"></span>
+      <button id="btn-copy" class="b-icon" title="複製訊息文字">📋</button>
+      <button id="btn-open" class="b-icon" title="開啟訊息中心">↗</button>
+    </footer>
+    <div id="timer" class="timer" title="一般訊息 30 秒後自動收起，仍保持未讀"><i></i></div>
   </div>
 
   <script src="common.js"></script>

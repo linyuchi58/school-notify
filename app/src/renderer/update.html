@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+  <title>校園訊息通知 — 有新版本</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    html, body { background: #f5f7fa; }
+    body { padding: 22px 26px; display: flex; flex-direction: column; gap: 14px; }
+    .top { display: flex; align-items: center; gap: 14px; }
+    .top .big { font-size: 40px; }
+    .top h1 { margin: 0; font-size: 21px; }
+    .ver { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 14px; }
+    .ver .old { color: var(--muted); text-decoration: line-through; }
+    .ver .new { background: #16a34a; color: #fff; border-radius: 10px; padding: 1px 10px; font-weight: 700; }
+    .notes { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; max-height: 120px; overflow: auto; white-space: pre-wrap; font-size: 13.5px; line-height: 1.6; }
+    .notes:empty { display: none; }
+    .warn { background: #fff7e6; border: 2px solid #f59e0b; border-radius: 10px; padding: 14px 16px; }
+    .warn h2 { margin: 0 0 8px; font-size: 16.5px; color: #92400e; }
+    .steps { margin: 0; padding-left: 22px; line-height: 1.85; font-size: 14.5px; }
+    .steps b { color: #b91c1c; }
+    .tray { display: inline-flex; align-items: center; gap: 4px; background: #1f2937; color: #fff; border-radius: 4px; padding: 1px 6px; font-size: 12.5px; vertical-align: middle; }
+    .tray img { width: 16px; height: 16px; }
+    .menu { display: inline-block; border: 1px solid #cbd5e1; background: #fff; border-radius: 4px; padding: 0 6px; font-size: 13px; }
+    .alt { color: #6b4e16; font-size: 13px; margin-top: 6px; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .actions .btn.primary { font-size: 15.5px; padding: 9px 20px; font-weight: 700; }
+    .sp { flex: 1; }
+    .src { font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <div class="big">🆕</div>
+    <div>
+      <h1>校園訊息通知有新版本</h1>
+      <div class="ver">目前 <span id="cur" class="old"></span> → 新版 <span id="new" class="new"></span></div>
+    </div>
+  </div>
+
+  <div id="notes" class="notes"></div>
+
+  <div class="warn">
+    <h2>⚠ 安裝前，一定要先把本程式完全關閉，否則會安裝失敗</h2>
+    <ol class="steps">
+      <li>按下方「⬇ 下載新版安裝檔」，等下載完成。</li>
+      <li>到螢幕<b>右下角的常駐程式區</b>（系統匣，看不到時先按 <span class="menu">^</span> 展開），
+        找到 <span class="tray"><img id="tray-ic" alt="">校園訊息通知</span> 的圖示，
+        <b>按滑鼠右鍵 → 選「結束程式」</b>。</li>
+      <li>看一下<b>工作列</b>，確定沒有開著「校園訊息通知」的視窗。</li>
+      <li>雙擊剛下載的安裝檔，依畫面完成安裝。安裝好會自動開啟新版。</li>
+    </ol>
+    <div id="alt" class="alt" hidden>※ 你目前設定為「不常駐右下角」：請改在工作列的「校園訊息通知」上按右鍵 → 關閉視窗 → 選「結束程式」。</div>
+    <div class="alt">嫌麻煩？下載完成後按「現在結束程式」，就等於完成第 2、3 步。</div>
+  </div>
+
+  <div class="actions">
+    <button id="btn-download" class="btn primary">⬇ 下載新版安裝檔</button>
+    <button id="btn-quit" class="btn" title="下載完成後再按：直接關閉本程式，方便安裝">現在結束程式</button>
+    <span class="sp"></span>
+    <button id="btn-later" class="btn ghost" title="明天再提醒我">明天再提醒</button>
+    <button id="btn-skip" class="btn ghost" title="這個版本不再提醒">略過此版本</button>
+  </div>
+  <div id="src" class="src"></div>
+
+  <script src="update.js"></script>
+</body>
+</html>

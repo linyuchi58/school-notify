@@ -2,6 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const { app } = require('electron');
+const { builtinTemplates } = require('./templates');
 
 const DELETED_KEEP = 10;
 
@@ -40,7 +41,10 @@ class Store {
       messages: d.messages || {},          // id → 訊息
       state: d.state || {},                // id → { read, deleted, deletedAt, remindAt, notified, firstSeen }
       purged: d.purged || {},              // id → 時間；已永久移除，不再接收
-      settings: { ...DEFAULT_SETTINGS, ...(d.settings || {}) }
+      settings: { ...DEFAULT_SETTINGS, ...(d.settings || {}) },
+      // 常用訊息與常用名單：存在這台電腦，換帳號也保留
+      templates: Array.isArray(d.templates) ? d.templates : builtinTemplates(),
+      lists: Array.isArray(d.lists) ? d.lists : []
     };
   }
 

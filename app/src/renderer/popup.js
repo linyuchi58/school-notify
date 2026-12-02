@@ -1,4 +1,4 @@
-/* global el, linkify, fmtTime, PRIORITY, SNOOZE_STEPS, snoozeLabel, beep */
+/* global avatar, extChip, linkify, fmtTime, fullTime, targetLabel, PRIORITY, SNOOZE_STEPS, snoozeLabel, beep */
 const $ = (s) => document.querySelector(s);
 let current = null;
 
@@ -12,16 +12,35 @@ window.api.onPopup(({ msg, more, sound }) => {
   const changed = !current || current.id !== msg.id;
   current = msg;
   const p = PRIORITY[msg.priority] || PRIORITY.normal;
-  $('#bar').className = 'bar ' + p.cls;
-  $('#title').textContent = (msg.priority === 'urgent' ? '🚨 緊急訊息' : msg.priority === 'important' ? '❗ 重要訊息' : '📢 新訊息') +
-    (msg.state && msg.state.reminded ? '（再次提醒）' : '');
+
+  const card = $('#card');
+  card.className = 'pcard ' + p.cls;
+  if (changed) { void card.offsetWidth; card.classList.add('enter'); }
+
+  $('#hd-ic').textContent = p.icon;
+  $('#hd-title').textContent = p.title;
+  $('#hd-tag').hidden = !(msg.state && msg.state.reminded);
+  $('#count').textContent = more ? `還有 ${more} 則` : '';
+
+  $('#avatar').replaceChildren(avatar(msg.senderName, msg.senderEmail, true));
   $('#sender').textContent = msg.senderName || msg.senderEmail;
-  $('#time').textContent = fmtTime(msg.createdAt);
-  const n = (msg.files || []).length;
-  $('#text').replaceChildren(linkify(msg.text || ''),
-    n ? el('div', { style: 'margin-top:6px;color:#555;font-size:13px' }, `📎 附件 ${n} 個（按「開啟訊息中心」下載）`) : '');
-  $('#more').textContent = more ? `還有 ${more} 則` : '';
-  if (changed) { $('#snooze').hidden = true; $('#btn-snooze').textContent = '⏰ 延後'; }
+  $('#ext').replaceChildren(extChip(msg.senderExt, true) || '');
+  $('#sub').textContent = `${fmtTime(msg.createdAt)}・發給 ${targetLabel(msg).replace(/^群組：/, '')}`;
+  $('#sub').title = fullTime(msg.createdAt);
+
+  $('#text').replaceChildren(linkify(msg.text || '（只有附件）'));
+  $('#text').scrollTop = 0;
+  const files = msg.files || [];
+  $('#att').hidden = !files.length;
+  $('#att').textContent = files.length ? `📎 ${files.length} 個附件：${files.map((f) => f.name).join('、')}（按 ↗ 開啟）` : '';
+
+  // 一般訊息 30 秒後自動收起：底部顯示倒數進度條
+  const timer = $('#timer');
+  timer.classList.remove('run');
+  timer.hidden = msg.priority !== 'normal';
+  if (changed && msg.priority === 'normal') { void timer.offsetWidth; timer.classList.add('run'); }
+
+  if (changed) { $('#snooze').hidden = true; $('#btn-snooze').textContent = '⏰ 稍後提醒'; }
   if (sound) beep(msg.priority === 'urgent');
 });
 
@@ -31,6 +50,12 @@ $('#btn-open').addEventListener('click', () => {
   window.api.openMain('inbox');
 });
 $('#btn-close').addEventListener('click', () => window.api.closePopup());
+$('#btn-copy').addEventListener('click', async () => {
+  if (!current || !current.text) return;
+  await window.api.copyText(current.text);
+  $('#btn-copy').textContent = '✔';
+  setTimeout(() => { $('#btn-copy').textContent = '📋'; }, 1500);
+});
 $('#btn-snooze').addEventListener('click', () => {
   if (!current) return;
   if ($('#snooze').hidden) {
@@ -40,4 +65,8 @@ $('#btn-snooze').addEventListener('click', () => {
   }
   const at = Date.now() + SNOOZE_STEPS[Number(range.value)] * 60000;
   window.api.remind(current.id, at);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && current) window.api.markRead(current.id);
+  if (e.key === 'Escape') window.api.closePopup();
 });

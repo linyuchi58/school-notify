@@ -1,4 +1,4 @@
-/* global fmtSize, el, linkify, fmtTime, PRIORITY, SNOOZE_STEPS, snoozeLabel, targetLabel, roleLabel, statusLabel */
+/* global avatar, fullTime, dateGroup, extChip, fmtSize, el, linkify, fmtTime, PRIORITY, SNOOZE_STEPS, snoozeLabel, targetLabel, roleLabel, statusLabel */
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
 
@@ -81,6 +81,7 @@ function render(state) {
 
   renderInbox();
   renderDeleted();
+  if (currentTab === 'compose') { renderFav(); renderExtHint(); }
   if (!settingsDirty) renderSettings();
 }
 
@@ -99,55 +100,83 @@ function messageCard(m, opts) {
   const s = m.state || {};
   const p = PRIORITY[m.priority] || PRIORITY.normal;
   const unread = !s.read && !s.deleted;
+  const act = (label, title, onclick, cls) => el('button', { class: 'act' + (cls ? ' ' + cls : ''), title, onclick }, label);
 
-  const actions = [];
+  const left = [], right = [];
   if (opts.deleted) {
-    actions.push(el('button', { class: 'btn small', onclick: () => run(() => window.api.restoreMsg(m.id), '已還原') }, '還原'));
+    left.push(act('↩ 還原', '移回收件匣', () => run(() => window.api.restoreMsg(m.id), '已還原'), 'strong'));
   } else {
-    if (unread) actions.push(el('button', { class: 'btn small', onclick: () => run(() => window.api.markRead(m.id)) }, '標為已讀'));
-    actions.push(el('button', { class: 'btn small', onclick: () => togglePanel(m.id, 'snooze') }, '⏰ 延後提醒'));
-    actions.push(el('button', { class: 'btn small', onclick: () => togglePanel(m.id, 'at') }, '📅 指定時間提醒'));
-    if (s.remindAt) actions.push(el('button', { class: 'btn small ghost', onclick: () => run(() => window.api.remind(m.id, null), '已取消提醒') }, '取消提醒'));
-    actions.push(el('button', { class: 'btn small ghost', onclick: () => run(() => window.api.deleteMsg(m.id), '已移到「已刪除」') }, '刪除'));
+    if (unread) left.push(act('✓ 標為已讀', '標為已讀', () => run(() => window.api.markRead(m.id)), 'strong'));
+    if (m.text) left.push(act('📋 複製', '複製訊息文字', () => run(() => window.api.copyText(m.text), '已複製訊息文字')));
+    left.push(act('⏰ 延後提醒', '拖曳設定 10 分鐘～24 小時後再提醒', () => togglePanel(m.id, 'snooze')));
+    left.push(act('📅 指定時間', '選一個時間再提醒', () => togglePanel(m.id, 'at')));
+    if (s.remindAt) left.push(act('取消提醒', '取消已設定的提醒', () => run(() => window.api.remind(m.id, null), '已取消提醒')));
+    right.push(act('🗑 刪除', '移到「已刪除」（可還原）', () => run(() => window.api.deleteMsg(m.id), '已移到「已刪除」')));
   }
-  if (isAdmin()) {
-    actions.push(el('button', {
-      class: 'btn small danger',
-      onclick: () => forceDelete(m)
-    }, '強制刪除'));
-  }
+  if (isAdmin()) right.push(act('強制刪除', '所有人的電腦都直接刪除，無法還原', () => forceDelete(m), 'danger'));
 
-  const card = el('article', { class: `card ${p.cls}` + (unread ? ' unread' : '') },
-    el('div', { class: 'card-head' },
-      m.priority !== 'normal' ? el('span', { class: 'prio' }, p.label) : null,
-      el('strong', {}, m.senderName || m.senderEmail),
-      el('span', { class: 'muted small' }, fmtTime(m.createdAt)),
-      el('span', { class: 'chip small' }, targetLabel(m)),
-      unread ? el('span', { class: 'dot', title: '未讀' }) : null
-    ),
-    m.text ? el('div', { class: 'card-body', onclick: () => { if (unread) window.api.markRead(m.id); } }, linkify(m.text)) : null,
-    m.files && m.files.length ? el('div', { class: 'file-list' }, m.files.map((f) =>
-      el('button', {
-        class: 'file-chip',
-        title: '下載並儲存到電腦',
-        onclick: (e) => downloadFile(m, f, e.currentTarget)
-      }, `📎 ${f.name}`, el('span', { class: 'muted small' }, ` ${fmtSize(f.size)}`), ' ⬇'))) : null,
-    s.remindAt ? el('div', { class: 'remind-info' }, `⏰ 將於 ${fmtTime(s.remindAt)} 再次提醒`) : null,
-    opts.deleted ? el('div', { class: 'muted small' }, `刪除於 ${fmtTime(s.deletedAt)}`) : null,
-    el('div', { class: 'card-actions' }, actions),
-    openPanel && openPanel.id === m.id ? remindPanel(m) : null
+  const files = m.files || [];
+  return el('article', {
+    class: `msg ${p.cls}` + (unread ? ' unread' : ''),
+    onclick: (e) => { if (unread && !e.target.closest('button, a, input, .remind-panel')) window.api.markRead(m.id); }
+  },
+    avatar(m.senderName, m.senderEmail),
+    el('div', { class: 'msg-main' },
+      el('div', { class: 'msg-top' },
+        el('span', { class: 'msg-name' }, m.senderName || m.senderEmail),
+        extChip(m.senderExt),
+        m.priority !== 'normal' ? el('span', { class: 'prio-badge' }, `${p.icon} ${p.label}`) : null,
+        el('span', { class: 'msg-sp' }),
+        unread ? el('span', { class: 'unread-dot', title: '未讀' }) : null,
+        el('time', { class: 'msg-time', title: fullTime(m.createdAt) }, fmtTime(m.createdAt))
+      ),
+      el('div', { class: 'msg-to' }, '發給 ' + targetLabel(m).replace(/^群組：/, ''),
+        opts.deleted ? `・刪除於 ${fmtTime(s.deletedAt)}` : ''),
+      m.text ? el('div', { class: 'msg-body' }, linkify(m.text)) : null,
+      files.length ? el('div', { class: 'msg-files' }, files.map((f) => {
+        const img = isImage(f.name);
+        return el('button', {
+          class: 'file-tile',
+          title: img ? '開啟圖片（可標註、複製、下載）' : '下載並儲存到電腦',
+          onclick: (e) => (img ? viewFile : downloadFile)(m, f, e.currentTarget)
+        },
+        el('span', { class: 'ft-ic' }, img ? '🖼' : fileIcon(f.name)),
+        el('span', { class: 'ft-name' }, f.name),
+        el('span', { class: 'ft-meta' }, `${fmtSize(f.size)}・${img ? '檢視' : '下載'}`));
+      })) : null,
+      s.remindAt ? el('div', { class: 'remind-info' }, `⏰ 將於 ${fullTime(s.remindAt)} 再次提醒`) : null,
+      el('div', { class: 'msg-actions' }, left, el('span', { class: 'msg-sp' }), right),
+      openPanel && openPanel.id === m.id ? remindPanel(m) : null
+    )
   );
-  return card;
 }
 
-async function downloadFile(m, f, btn) {
+function fileIcon(name) {
+  const ext = (/\.([^.]+)$/.exec(name || '') || [])[1] || '';
+  const e = ext.toLowerCase();
+  if (e === 'pdf') return '📕';
+  if (['doc', 'docx', 'odt', 'txt'].includes(e)) return '📄';
+  if (['xls', 'xlsx', 'ods', 'csv'].includes(e)) return '📊';
+  if (['ppt', 'pptx', 'odp'].includes(e)) return '📽';
+  if (['mp3', 'wav', 'm4a'].includes(e)) return '🎵';
+  if (['mp4', 'mov', 'avi'].includes(e)) return '🎬';
+  if (['zip', '7z', 'rar'].includes(e)) return '🗜';
+  return '📎';
+}
+
+const IMAGE_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'];
+function isImage(name) {
+  const m = /\.([^.]+)$/.exec(name || '');
+  return !!m && IMAGE_EXT.includes(m[1].toLowerCase());
+}
+
+async function viewFile(m, f, btn) {
   if (!m.state || !m.state.read) window.api.markRead(m.id);
   btn.disabled = true;
   const old = btn.lastChild.textContent;
-  btn.lastChild.textContent = ' 下載中…';
+  btn.lastChild.textContent = ' 開啟中…';
   try {
-    const saved = await run(() => window.api.downloadFile(m.id, f.id));
-    if (saved) toast('已儲存：' + saved);
+    await run(() => window.api.viewFile(m.id, f.id));
   } catch { /* 已顯示錯誤 */ } finally {
     btn.disabled = false;
     btn.lastChild.textContent = old;
@@ -221,14 +250,34 @@ async function forceDelete(m) {
   if (currentTab === 'admin') loadAdminMessages();
 }
 
+let inboxFilter = 'all';   // all | unread | important
+
 function renderInbox() {
   if (!S || !S.inbox) return;
   // 正在拖曳滑桿或選時間時不要重繪，避免中斷操作
   if (openPanel && document.activeElement && document.activeElement.closest('.remind-panel')) return;
-  const list = $('#inbox-list');
-  list.replaceChildren(...(S.inbox.length
-    ? S.inbox.map((m) => messageCard(m, {}))
-    : [el('div', { class: 'empty' }, '目前沒有訊息')]));
+  const isUnread = (m) => !(m.state && m.state.read);
+  const counts = {
+    all: S.inbox.length,
+    unread: S.inbox.filter(isUnread).length,
+    important: S.inbox.filter((m) => m.priority !== 'normal').length
+  };
+  $$('.seg button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.filter === inboxFilter);
+    b.querySelector('.n').textContent = counts[b.dataset.filter] || '';
+  });
+  const list = S.inbox.filter((m) => inboxFilter === 'all' ? true
+    : inboxFilter === 'unread' ? isUnread(m) : m.priority !== 'normal');
+
+  const nodes = [];
+  let group = null;
+  for (const m of list) {
+    const g = dateGroup(m.createdAt);
+    if (g !== group) { group = g; nodes.push(el('div', { class: 'day-head' }, g)); }
+    nodes.push(messageCard(m, {}));
+  }
+  const emptyText = { all: '目前沒有訊息', unread: '🎉 沒有未讀訊息', important: '沒有重要或緊急訊息' }[inboxFilter];
+  $('#inbox-list').replaceChildren(...(nodes.length ? nodes : [el('div', { class: 'empty' }, emptyText)]));
 }
 
 function renderDeleted() {
@@ -237,6 +286,8 @@ function renderDeleted() {
     ? S.deleted.map((m) => messageCard(m, { deleted: true }))
     : [el('div', { class: 'empty' }, '沒有已刪除的訊息')]));
 }
+
+$$('.seg button').forEach((b) => b.addEventListener('click', () => { inboxFilter = b.dataset.filter; renderInbox(); }));
 
 /* ───────────────────────── 發送訊息 ───────────────────────── */
 
@@ -251,6 +302,14 @@ async function loadCompose() {
   }
   renderUserPick();
   renderAttachments();
+  renderFav();
+  renderExtHint();
+}
+
+function renderExtHint() {
+  const ext = S && S.user && S.user.ext;
+  $('#c-ext-text').replaceChildren(ext ? extChip(ext) : el('span', { class: 'warn' }, '你還沒設定分機，收件人看不到回電號碼'));
+  $('#c-ext-set').textContent = ext ? '修改' : '設定分機';
 }
 
 function fileLimits() {
@@ -312,6 +371,7 @@ async function sendMessage() {
   if (targetType === 'users') targets = $$('#c-users input:checked').map((i) => i.value);
   if (!text && !attachments.length) return toast('請輸入訊息內容或附加檔案', true);
   if (targetType !== 'all' && !targets.length) return toast('請選擇接收對象', true);
+  if (/【[^】]*】/.test(text) && !confirm('訊息裡還有【】沒有填寫，確定要送出嗎？')) return;
   const priority = $('#c-priority').value;
   const who = targetType === 'all' ? '全體' : targetType === 'groups' ? targets.join('、') : `${targets.length} 位指定人員`;
   if (priority === 'urgent' && !confirm(`確定以「緊急」發送給 ${who}？\n緊急訊息會在所有對象電腦上立即跳出。`)) return;
@@ -356,6 +416,7 @@ function renderSettings() {
   $('#quiet-list').replaceChildren(...S.settings.quietRanges.map(quietRow));
   $('#s-sound').checked = !!S.settings.sound;
   $('#s-autostart').checked = !!S.settings.autoStart;
+  $('#s-ext').value = (S.user && S.user.ext) || '';
   $('#s-tray').checked = S.settings.trayMode !== false;
   $('#s-close').value = S.settings.closeAction || 'ask';
   $('#s-account').textContent = S.user
@@ -372,6 +433,11 @@ async function saveSettings() {
   }));
   const bad = quietRanges.find((r) => !r.days.length || !r.start || !r.end || r.start >= r.end);
   if (bad) return toast('每個時段都要勾選星期，且結束時間要晚於開始時間', true);
+  const ext = $('#s-ext').value.trim();
+  if (canPost() && ext !== ((S.user && S.user.ext) || '')) {
+    if (!/^[0-9#*\-\s]{0,12}$/.test(ext)) return toast('分機號碼只能包含數字，以及 # * - 符號，最多 12 個字', true);
+    await run(() => window.api.setExt(ext));
+  }
   await run(() => window.api.saveSettings({
     quietRanges,
     sound: $('#s-sound').checked,
@@ -458,6 +524,7 @@ async function loadAdminMessages() {
         el('div', { class: 'card-head' },
           m.priority !== 'normal' ? el('span', { class: 'prio' }, p.label) : null,
           el('strong', {}, m.senderName || m.senderEmail),
+          extChip(m.senderExt),
           el('span', { class: 'muted small' }, fmtTime(m.createdAt)),
           el('span', { class: 'chip small' }, targetLabel(m)),
           m.forceDeleted ? el('span', { class: 'chip small danger' }, `已強制刪除（${m.forceDeletedBy}）`) : null),
@@ -506,6 +573,17 @@ $('#btn-add-quiet').addEventListener('click', () => {
 });
 $('#btn-save-settings').addEventListener('click', saveSettings);
 ['#s-sound', '#s-autostart', '#s-tray', '#s-close'].forEach((q) => $(q).addEventListener('change', () => { settingsDirty = true; }));
+$('#s-ext').addEventListener('input', () => { settingsDirty = true; });
+$('#btn-check-update').addEventListener('click', async () => {
+  const b = $('#btn-check-update');
+  b.disabled = true;
+  b.textContent = '檢查中…';
+  try { await run(() => window.api.checkUpdate()); } catch { /* 已顯示錯誤 */ } finally {
+    b.disabled = false;
+    b.textContent = '🔄 檢查新版本';
+  }
+});
+$('#c-ext-set').addEventListener('click', () => { gotoTab('settings'); $('#s-ext').focus(); });
 
 $$('.subtab').forEach((b) => b.addEventListener('click', () => {
   $$('.subtab').forEach((x) => x.classList.toggle('active', x === b));

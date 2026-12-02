@@ -27,6 +27,16 @@ contextBridge.exposeInMainWorld('api', {
   pickFiles: () => call('file:pick'),
   forgetFile: (token) => call('file:forget', token),
   downloadFile: (msgId, fileId) => call('file:download', msgId, fileId),
+  viewFile: (msgId, fileId) => call('file:view', msgId, fileId),
+  viewerCopy: (pngDataUrl) => call('viewer:copy', pngDataUrl),
+  viewerSave: (msgId, fileId, pngDataUrl) => call('viewer:save', msgId, fileId, pngDataUrl),
+  copyText: (text) => call('clip:text', text),
+  setExt: (ext) => call('me:setExt', ext),
+  checkUpdate: () => call('update:check'),
+  updateAction: (action, version) => call('update:action', action, version),
+  saveTemplates: (list) => call('fav:templates', list),
+  saveLists: (list) => call('fav:lists', list),
+  restoreBuiltins: () => call('fav:restoreBuiltins'),
   directory: () => call('directory'),
   adminUsers: () => call('admin:users'),
   adminUpdateUser: (u) => call('admin:updateUser', u),
@@ -39,5 +49,7 @@ contextBridge.exposeInMainWorld('api', {
   onState: listen('state'),
   onGoto: listen('goto'),
   onPopup: listen('popup'),
-  onFlasher: listen('flasher')
+  onFlasher: listen('flasher'),
+  onViewer: listen('viewer'),
+  onUpdate: listen('update')
 });
