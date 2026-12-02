@@ -16,12 +16,14 @@
   - 通知卡片會顯示「附件 N 個」
   - 管理者強制刪除訊息時，附件一併刪除；上傳後沒送出的檔案隔天清除
 - 後台 setup() 會補上 Messages 的 files 欄位、建立附件資料夾、建立每天凌晨 3 點的清理排程
+- 工具：「儲存版本.cmd」雙擊即可依 VERSION 建立 git 存檔點、打標籤、上傳 GitHub
+- 工具：「搬到本機.cmd」把專案從 Google 雲端硬碟改放到本機 %USERPROFILE%\Projects\school-notify（避免雲端同步損毀 git 紀錄）
 
 部署注意
 - 後台需要更新：貼上新版 gas/Code.gs → 執行一次 setup（同意雲端硬碟權限）→ 管理部署作業發佈新版本。
 - 桌面程式需要更新到 v0.3.0 才看得到附件。舊版程式仍能收到附件訊息的文字，但看不到附件。
 
-影響檔案：gas/Code.gs、app/src/main.js、app/src/api.js、app/src/preload.js、app/src/renderer/app.js、app/src/renderer/index.html、app/src/renderer/common.js、app/src/renderer/popup.js、app/src/renderer/style.css、app/package.json、README.md
+影響檔案：gas/Code.gs、app/src/main.js、app/src/api.js、app/src/preload.js、app/src/renderer/app.js、app/src/renderer/index.html、app/src/renderer/common.js、app/src/renderer/popup.js、app/src/renderer/style.css、app/package.json、README.md、CLAUDE.md、儲存版本.cmd、搬到本機.cmd
 
 ## v0.2.0 — 2026-12-02
 新增

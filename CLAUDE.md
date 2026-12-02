@@ -24,5 +24,8 @@
 
 ## 專案注意事項
 - app/config.json 含後台網址與 Google 登入設定，不可上傳 GitHub（已在 .gitignore）。
-- 原始碼在 Google 雲端硬碟 G:，不要在 G: 裡執行 npm install；用 dev.ps1（或雙擊 .cmd）。
+- 專案正式位置：每台電腦的本機資料夾 %USERPROFILE%\Projects\school-notify（由 GitHub clone 而來）。
+  不要在 Google 雲端硬碟 G: 上修改程式；G: 的舊資料夾只作為過渡，搬家完成後會改名為 school-notify_舊。
+- 不同電腦之間靠 GitHub 同步：開始工作先 git pull，結束前 commit、push。
+- app/config.json 不在 GitHub 上，新電腦要另外複製（「搬到本機.cmd」會自動從 G: 複製）。
 - 發佈新版到 GitHub Releases 前，必須先更新版本號，老師電腦才會自動更新。
