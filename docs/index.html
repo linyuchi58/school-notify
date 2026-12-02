@@ -3,35 +3,182 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>校園飛鴿</title>
+  <title>校園飛鴿 — 下載與安裝</title>
+  <meta name="description" content="校園飛鴿：國立臺中教育大學附設實驗小學 校內訊息通知工具。下載 Windows 安裝檔與安裝說明。">
   <style>
-    body { font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif; max-width: 760px; margin: 40px auto; padding: 0 20px; line-height: 1.8; color: #1f2328; }
-    h1 { font-size: 28px; margin-bottom: 4px; }
-    .sub { color: #6b7280; margin-top: 0; }
-    a { color: #1d6fd8; }
-    footer { margin-top: 48px; color: #6b7280; font-size: 14px; border-top: 1px solid #e3e6ea; padding-top: 16px; }
+    :root { --blue: #1d4ed8; --blue-d: #1e3a8a; --ink: #1f2328; --muted: #6b7280; --line: #e3e6ea; --warn: #b45309; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif; color: var(--ink); line-height: 1.75; background: #f5f7fa; }
+    a { color: var(--blue); }
+    .wrap { max-width: 860px; margin: 0 auto; padding: 0 20px; }
+
+    .hero { background: linear-gradient(135deg, #1e3a8a, #1d4ed8 60%, #2563eb); color: #fff; padding: 46px 0 40px; }
+    .hero h1 { margin: 0; font-size: 34px; letter-spacing: 1px; }
+    .hero .sub { margin: 4px 0 22px; opacity: .9; }
+    .dl { display: inline-flex; align-items: center; gap: 12px; background: #fff; color: var(--blue-d); text-decoration: none;
+      font-size: 21px; font-weight: 700; padding: 14px 30px; border-radius: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.25); transition: transform .1s; }
+    .dl:hover { transform: translateY(-2px); }
+    .dl .ic { font-size: 26px; }
+    .meta { margin-top: 12px; font-size: 14px; opacity: .92; }
+    .meta a { color: #fff; }
+    .phone { display: none; margin-top: 14px; background: rgba(255,255,255,.15); border-radius: 8px; padding: 8px 12px; font-size: 14px; }
+
+    section { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 22px 26px; margin: 22px 0; }
+    h2 { margin: 0 0 12px; font-size: 22px; }
+    .steps { list-style: none; padding: 0; margin: 0; counter-reset: s; }
+    .steps > li { counter-increment: s; position: relative; padding: 4px 0 18px 52px; }
+    .steps > li::before { content: counter(s); position: absolute; left: 0; top: 2px; width: 36px; height: 36px; border-radius: 50%;
+      background: var(--blue); color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 17px; }
+    .steps h3 { margin: 0 0 2px; font-size: 18px; }
+    .steps p { margin: 4px 0; }
+    b.hl { color: #b91c1c; }
+
+    /* Windows 保護畫面示意 */
+    .ss { display: flex; gap: 14px; flex-wrap: wrap; margin: 10px 0 4px; }
+    .ss .box { background: #0063b1; color: #fff; border-radius: 4px; padding: 14px 16px; width: 300px; font-size: 13.5px; line-height: 1.6; }
+    .ss .box h4 { margin: 0 0 6px; font-size: 17px; font-weight: 600; }
+    .ss .more { color: #fff; text-decoration: underline; outline: 3px solid #fde047; outline-offset: 2px; }
+    .ss .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+    .ss .btns span { border: 1px solid #fff; padding: 3px 14px; }
+    .ss .btns .go { outline: 3px solid #fde047; outline-offset: 2px; }
+    .ss .arrow { align-self: center; font-size: 26px; color: var(--muted); }
+
+    .tray { display: inline-flex; align-items: center; gap: 4px; background: #1f2937; color: #fff; border-radius: 4px; padding: 0 7px; font-size: 13px; }
+    .note { background: #fff7e6; border: 1px solid #f5c26b; border-radius: 8px; padding: 10px 14px; margin-top: 8px; font-size: 15px; }
+    details { border-top: 1px solid var(--line); padding: 10px 0; }
+    details:first-of-type { border-top: none; }
+    summary { cursor: pointer; font-weight: 600; font-size: 16.5px; }
+    details p, details ul { margin: 6px 0 0; }
+    ul.feat { margin: 0; padding-left: 22px; }
+    footer { color: var(--muted); font-size: 14px; text-align: center; padding: 10px 0 40px; }
+    @media (max-width: 640px) {
+      .hero h1 { font-size: 27px; }
+      .dl { font-size: 18px; padding: 12px 20px; }
+      .phone { display: block; }
+      section { padding: 18px; }
+    }
   </style>
 </head>
 <body>
-  <h1>📢 校園飛鴿</h1>
-  <p class="sub">國立臺中教育大學附設實驗小學 校內訊息通知工具</p>
+  <header class="hero">
+    <div class="wrap">
+      <h1>📢 校園飛鴿</h1>
+      <p class="sub">國立臺中教育大學附設實驗小學・校內即時訊息通知工具（Windows 10／11）</p>
+      <a id="dl" class="dl" href="https://github.com/linyuchi58/school-notify/releases/latest">
+        <span class="ic">⬇</span><span id="dl-text">下載校園飛鴿安裝檔</span>
+      </a>
+      <div id="meta" class="meta">按下按鈕即開始下載（約 110 MB）</div>
+      <div class="phone">📱 你現在可能是用手機瀏覽：請改用要安裝的 Windows 電腦開啟這個網頁。</div>
+    </div>
+  </header>
 
-  <h2>這是什麼？</h2>
-  <p>校園飛鴿是一個 Windows 桌面程式，讓學校行政與老師能即時把訊息傳送到老師與教室的電腦上，例如臨時集合、活動異動、防災演練通知等。</p>
+  <main class="wrap">
+    <section>
+      <h2>安裝步驟（第一次安裝，約 3 分鐘）</h2>
+      <ol class="steps">
+        <li>
+          <h3>下載安裝檔</h3>
+          <p>按上方藍色區塊裡的白色按鈕「⬇ 下載校園飛鴿」，等瀏覽器下載完成（檔名是 <code>school-notify-setup-版本.exe</code>）。</p>
+        </li>
+        <li>
+          <h3>開啟安裝檔</h3>
+          <p>在瀏覽器的下載清單點一下剛下載的檔案（或到「下載」資料夾雙擊它）。</p>
+          <p>如果出現藍色的「<b>Windows 已保護您的電腦</b>」，這是因為本程式是學校自行開發、沒有購買數位簽章，<b>不是病毒</b>。請照下圖：</p>
+          <div class="ss" aria-hidden="true">
+            <div class="box">
+              <h4>Windows 已保護您的電腦</h4>
+              Microsoft Defender SmartScreen 已防止某個無法辨識的應用程式啟動……<br>
+              <span class="more">其他資訊</span>
+            </div>
+            <div class="arrow">➜</div>
+            <div class="box">
+              <h4>Windows 已保護您的電腦</h4>
+              應用程式：school-notify-setup.exe<br>發行者：未知的發行者
+              <div class="btns"><span class="go">仍要執行</span><span>不要執行</span></div>
+            </div>
+          </div>
+          <p>先點「<b class="hl">其他資訊</b>」，再按「<b class="hl">仍要執行</b>」。</p>
+        </li>
+        <li>
+          <h3>依安裝精靈完成安裝</h3>
+          <p>一直按「下一步」即可，安裝位置不用修改。完成後勾選「執行校園訊息通知」並按「完成」。</p>
+        </li>
+        <li>
+          <h3>用 Google 帳號登入</h3>
+          <p>按「使用 Google 帳號登入」，會開啟瀏覽器完成登入。<b>第一次登入後請通知管理者核准</b>，核准後就會自動開始接收訊息，不需要重新開啟程式。</p>
+        </li>
+        <li>
+          <h3>完成！平常程式會在右下角待命</h3>
+          <p>程式會開機自動啟動，常駐在螢幕右下角的 <span class="tray">📢 校園訊息通知</span> 圖示。有新訊息時右下角會跳出通知卡片；上課時段只在左上角顯示閃爍小圖示，不打擾教學。</p>
+        </li>
+      </ol>
+    </section>
 
-  <h2>主要功能</h2>
-  <ul>
-    <li>以 Google 帳號登入，經學校管理者核准後才能使用</li>
-    <li>可傳送給全體、指定群組或指定人員</li>
-    <li>上課時段只顯示小圖示，不打擾教學</li>
-    <li>可延後提醒、指定時間再次提醒</li>
-  </ul>
+    <section>
+      <h2>常見問題</h2>
+      <details>
+        <summary>以後有新版本要怎麼更新？</summary>
+        <p>不用再來這個網頁。程式會自動檢查，有新版會跳出「更新提醒」視窗，照視窗說明操作即可。</p>
+        <div class="note">⚠ 安裝新版前，<b>一定要先完全關閉本程式</b>：到螢幕右下角的常駐程式區（看不到時先按 <b>^</b> 展開），在校園訊息通知圖示上<b>按滑鼠右鍵 → 選「結束程式」</b>，並確認工作列上沒有開著本程式，再執行安裝檔，否則會安裝失敗。</div>
+      </details>
+      <details>
+        <summary>安裝時出現「校園訊息通知無法關閉」或安裝失敗？</summary>
+        <p>代表程式還在執行。請照上面的方法從右下角圖示「結束程式」，再重新執行安裝檔。仍不行時，重新開機後立刻執行安裝檔。</p>
+      </details>
+      <details>
+        <summary>登入後一直顯示「等待管理者核准」？</summary>
+        <p>請通知學校管理者到程式的「管理」頁按「核准」。核准後約 20 秒內就會自動進入。</p>
+      </details>
+      <details>
+        <summary>找不到右下角的圖示？</summary>
+        <p>先按右下角的 <b>^</b>（顯示隱藏的圖示）。如果還是沒有，從「開始」選單搜尋「校園訊息通知」開啟即可。</p>
+      </details>
+      <details>
+        <summary>可以裝在家裡的電腦或手機嗎？</summary>
+        <p>目前只提供 Windows 版。家用 Windows 電腦也可以安裝，以學校核准的 Google 帳號登入即可。</p>
+      </details>
+    </section>
 
-  <h2>使用對象</h2>
-  <p>本程式僅供本校教職員與經核准的代課、外聘教師使用。</p>
-
-  <p><a href="privacy.html">隱私權政策</a></p>
+    <section>
+      <h2>關於校園飛鴿</h2>
+      <p>校園飛鴿是一個 Windows 桌面程式，讓學校行政與老師能即時把訊息傳送到老師與教室的電腦上，例如臨時集合、活動異動、防災演練通知等。</p>
+      <ul class="feat">
+        <li>以 Google 帳號登入，經學校管理者核准後才能使用</li>
+        <li>可傳送給全體、指定群組或指定人員，並可附加檔案</li>
+        <li>上課時段只顯示小圖示，不打擾教學；可延後提醒、指定時間再次提醒</li>
+      </ul>
+      <p>本程式僅供本校教職員與經核准的代課、外聘教師使用。</p>
+      <p><a href="privacy.html">隱私權政策</a>・<a href="https://github.com/linyuchi58/school-notify/releases">所有版本</a></p>
+    </section>
+  </main>
 
   <footer>校園飛鴿・國立臺中教育大學附設實驗小學</footer>
+
+  <script>
+    // 自動找出 GitHub 上最新版本的安裝檔，讓按鈕直接下載；查不到時按鈕會開啟 GitHub 的版本頁面
+    (function () {
+      var API = 'https://api.github.com/repos/linyuchi58/school-notify/releases/latest';
+      var KEY = 'schoolNotifyLatest';
+      function apply(r) {
+        var exe = (r.assets || []).filter(function (a) { return /\.exe$/i.test(a.name); })[0];
+        if (!exe) return;
+        document.getElementById('dl').href = exe.browser_download_url;
+        var ver = String(r.tag_name || '').replace(/^v/i, '');
+        document.getElementById('dl-text').textContent = '下載校園飛鴿 v' + ver;
+        var d = new Date(r.published_at);
+        document.getElementById('meta').innerHTML = '最新版 v' + ver + '・' + (d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate()) +
+          ' 發佈・' + Math.round(exe.size / 1048576) + ' MB　<a href="' + r.html_url + '">看這次更新了什麼</a>';
+      }
+      try {
+        var c = JSON.parse(localStorage.getItem(KEY) || 'null');
+        if (c && Date.now() - c.t < 3600000) { apply(c.r); return; }
+      } catch (e) {}
+      fetch(API).then(function (res) { return res.ok ? res.json() : null; }).then(function (r) {
+        if (!r) return;
+        apply(r);
+        try { localStorage.setItem(KEY, JSON.stringify({ t: Date.now(), r: { tag_name: r.tag_name, published_at: r.published_at, html_url: r.html_url, assets: r.assets.map(function (a) { return { name: a.name, size: a.size, browser_download_url: a.browser_download_url }; }) } })); } catch (e) {}
+      }).catch(function () {});
+    })();
+  </script>
 </body>
 </html>

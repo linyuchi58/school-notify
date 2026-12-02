@@ -121,6 +121,10 @@ $env:GH_TOKEN = "你的GitHub Token"; npm run release
 
 ---
 
+## 給老師的下載網址
+
+https://linyuchi58.github.io/school-notify/ （中文下載與安裝說明頁，按鈕會自動下載 GitHub 上的最新版）
+
 ## 發佈新版本（讓老師電腦跳出更新提醒）
 
 1. 修改程式後更新版本號（`VERSION` 與 `app/package.json`），雙擊「打包安裝檔.cmd」，安裝檔在 `installer` 資料夾。

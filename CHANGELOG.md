@@ -5,6 +5,18 @@
 - 次版號：新增功能或頁面
 - 修訂號：修正錯誤、文字、樣式微調
 
+## v0.7.2 — 2026-12-02
+新增
+- 中文下載頁（GitHub Pages）：https://linyuchi58.github.io/school-notify/
+  - 改寫 docs/index.html 為下載與安裝說明頁，網址固定，可直接提供給老師
+  - 大型「⬇ 下載校園飛鴿」按鈕：自動向 GitHub 查詢最新版並直接下載安裝檔，顯示版本、發佈日期、大小；查不到時改開 GitHub 版本頁面
+  - 五步驟安裝說明，含「Windows 已保護您的電腦」畫面示意（其他資訊 → 仍要執行）
+  - 常見問題：如何更新（先從右下角圖示結束程式）、安裝失敗、等待核准、找不到圖示、可否裝在家用電腦
+  - 保留原本的程式介紹與隱私權政策連結（Google 登入同意畫面需要）；手機開啟時提示改用 Windows 電腦
+- 本版只改網頁，程式本身與 v0.7.1 相同，不需要發佈新的安裝檔
+
+影響檔案：docs/index.html、app/package.json、VERSION、CHANGELOG.md、HANDOFF.md、README.md
+
 ## v0.7.1 — 2026-12-02
 新增
 - 「發佈新版.cmd」一鍵發佈：依序存檔上傳程式碼（commit、tag、push）→ 打包安裝檔 → 在 GitHub 建立 Release（說明取自 CHANGELOG 這一版的內容）→ 上傳安裝檔（檔名 school-notify-setup-版本.exe）

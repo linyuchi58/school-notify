@@ -1,6 +1,6 @@
 # 交接狀態
 
-最後更新：2026-12-02　目前版本：v0.7.1（v0.4.0～v0.7.1 尚未 git commit，見待辦）
+最後更新：2026-12-02　目前版本：v0.7.2（尚未 commit；GitHub Release 最新為 v0.7.1，程式相同）
 
 ## 專案概要
 「校園飛鴿」= 校園訊息通知桌面程式（Electron），後台是 Google Apps Script 搭配 Google 試算表。
@@ -25,9 +25,10 @@
 - v0.6.0 通知卡片與收件匣重新設計（類型色彩標題列、頭像、分機、篩選、日期分組、檔案方塊）；已在瀏覽器模擬環境截圖確認
 - v0.7.0 新版本檢查與更新提醒視窗（後台 Config 或 GitHub Releases；引導先從系統匣結束程式再安裝）
 - v0.7.1 「發佈新版.cmd」一鍵發佈到 GitHub Releases（publish.ps1）
+- v0.7.2 中文下載頁 docs/index.html（GitHub Pages：https://linyuchi58.github.io/school-notify/）
 
 ## 進行中／待辦
-- [ ] v0.4.0～v0.7.1 尚未 commit、也尚未發佈：試用沒問題後雙擊「發佈新版.cmd」（會一併存檔上傳並建立 GitHub Release v0.7.1）
+- [ ] v0.7.2 尚未 commit：雙擊「儲存版本.cmd」上傳後，GitHub Pages 約 1～2 分鐘更新下載頁（只改網頁，不需要「發佈新版」）
 - [ ] 後台更新到 v0.5.0：貼上 gas/Code.gs → 執行 setup → 發佈新版本
 - [ ] 實際測試 v0.4.0（雙擊「啟動校園飛鴿.cmd」）：開圖片附件並標註、複製後貼到 Word、下載；訊息複製鈕；常用區各功能
 - [ ] 確認後台 v0.3.0 已部署新版本（setup 已執行；需確認「管理部署作業」已發佈新版本），附件功能才能用
@@ -35,8 +36,9 @@
 - [ ] 另一台電腦執行一次「搬到本機.cmd」
 - [ ] 打包 v0.4.0 安裝檔並到其他電腦測試
 
-- [ ] 「發佈新版.cmd」尚未實際跑過；第一次需要建立 GitHub fine-grained token（只選 school-notify，Contents: Read and write）
-- [ ] 已安裝 v0.1.0 的老師電腦需手動安裝一次 v0.7.1，之後才會自動提醒
+- [x] 「發佈新版.cmd」已於 2026-12-02 12:30 成功發佈 v0.7.1（權杖已存在 pc11406）
+- [ ] 已安裝舊版的老師電腦需手動安裝一次 v0.7.1（給老師的網址：https://linyuchi58.github.io/school-notify/），之後才會自動提醒
+- [ ] 下次改程式：先把 VERSION 與 app/package.json 加一號，再雙擊「發佈新版.cmd」
 
 ## 已知問題／注意事項
 - 發佈用的 GitHub 權杖加密存在 %APPDATA%\school-notify-publish\github-token.dat（DPAPI，只有該 Windows 使用者能解開）；換電腦要重新輸入。
