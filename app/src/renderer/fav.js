@@ -56,12 +56,82 @@ function selectNextPlaceholder(ta, from) {
   return true;
 }
 
-function applyTemplate(t) {
+function putText(text) {
   const ta = $('#c-text');
-  if (ta.value.trim() && ta.value.trim() !== t.text && !confirm('要用這則常用訊息取代目前輸入的內容嗎？')) return;
-  ta.value = t.text;
+  if (ta.value.trim() && ta.value.trim() !== text && !confirm('要用這則常用訊息取代目前輸入的內容嗎？')) return false;
+  ta.value = text;
   if (!selectNextPlaceholder(ta, 0)) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+  return true;
 }
+
+/* 有【】的範本：跳出填寫表，每個【】一個欄位，並記住最近填過的內容（例如班級、地點） */
+let fillTpl = null;
+const placeholders = (text) => Array.from(new Set((text.match(/【[^】]+】/g) || []).map((x) => x.slice(1, -1))));
+
+function fillHistory() {
+  try { return JSON.parse(localStorage.getItem('fillHistory') || '{}'); } catch { return {}; }
+}
+
+function applyTemplate(t) {
+  const labels = placeholders(t.text);
+  if (!labels.length) { putText(t.text); return; }
+  fillTpl = t;
+  const hist = fillHistory();
+  $('#fill-fields').replaceChildren(...labels.flatMap((label, i) => {
+    const listId = 'fill-dl-' + i;
+    return [
+      el('label', { for: 'fill-in-' + i }, label),
+      el('span', {},
+        el('input', { id: 'fill-in-' + i, 'data-label': label, list: listId, placeholder: `輸入${label}（可留白，之後再填）`, autocomplete: 'off', oninput: fillPreview }),
+        el('datalist', { id: listId }, (hist[label] || []).map((v) => el('option', { value: v }))))
+    ];
+  }));
+  fillPreview();
+  $('#fill-dialog').showModal();
+  const first = $('#fill-in-0');
+  if (first) first.focus();
+}
+
+function fillValues() {
+  const vals = {};
+  $$('#fill-fields input').forEach((i) => { vals[i.dataset.label] = i.value.trim(); });
+  return vals;
+}
+
+function fillPreview() {
+  if (!fillTpl) return;
+  const vals = fillValues();
+  const parts = fillTpl.text.split(/(【[^】]+】)/);
+  $('#fill-preview').replaceChildren(...parts.map((p) => {
+    const m = /^【([^】]+)】$/.exec(p);
+    if (!m) return p;
+    return vals[m[1]] ? el('span', { class: 'ph' }, vals[m[1]]) : p;
+  }));
+}
+
+$('#fill-ok').addEventListener('click', () => {
+  const vals = fillValues();
+  const text = fillTpl.text.replace(/【([^】]+)】/g, (all, label) => vals[label] || all);
+  // 記住這次填的內容，下次可從下拉選單挑
+  const hist = fillHistory();
+  Object.entries(vals).forEach(([k, v]) => {
+    if (!v) return;
+    hist[k] = [v].concat((hist[k] || []).filter((x) => x !== v)).slice(0, 15);
+  });
+  try { localStorage.setItem('fillHistory', JSON.stringify(hist)); } catch { /* 略過 */ }
+  $('#fill-dialog').close();
+  putText(text);
+});
+$('#fill-raw').addEventListener('click', () => { $('#fill-dialog').close(); putText(fillTpl.text); });
+$('#fill-cancel').addEventListener('click', () => $('#fill-dialog').close());
+$('#fill-fields').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  const inputs = $$('#fill-fields input');
+  const i = inputs.indexOf(e.target);
+  if (i >= 0 && i < inputs.length - 1) inputs[i + 1].focus();
+  else $('#fill-ok').click();
+});
 
 function applyList(l) {
   $(`input[name="c-target"][value="${l.targetType}"]`).checked = true;

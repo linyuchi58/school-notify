@@ -132,7 +132,7 @@ function evaluate() {
     if (quiet && !urgent) {
       if (!s.notified) { s.notified = 'flasher'; changed = true; }
     } else if (s.notified !== 'popup') {
-      // 非靜音時段（或緊急訊息），以及靜音時段結束後，跳出通知卡片
+      // 非靜音時段（或即時通知），以及靜音時段結束後，跳出通知卡片
       s.notified = 'popup';
       changed = true;
       enqueuePopup(id);
@@ -299,7 +299,11 @@ function createPopup() {
 }
 
 function enqueuePopup(id) {
-  if (!popupQueue.includes(id)) popupQueue.push(id);
+  const m = store.data.messages[id];
+  // 即時通知排到最前面，其他依序排隊
+  if (!popupQueue.includes(id)) {
+    if (m && m.priority === 'urgent') popupQueue.unshift(id); else popupQueue.push(id);
+  }
   showPopup(true);
 }
 
@@ -311,22 +315,53 @@ function showPopup(withSound) {
 
   const id = popupQueue[0];
   const msg = { ...d.messages[id], state: d.state[id] };
-  const payload = { msg, more: popupQueue.length - 1, sound: withSound && d.settings.sound };
+  const payload = {
+    msg,
+    more: popupQueue.length - 1,
+    sound: withSound && d.settings.sound,
+    // 即時通知的引導音樂與朗讀（每則只播一次，由卡片自己記錄）
+    announce: d.settings.sound && d.settings.speakUrgent !== false
+  };
   const send = () => popupWin.webContents.send('popup', payload);
   if (popupWin.webContents.isLoading()) popupWin.webContents.once('did-finish-load', send); else send();
 
+  // 即時通知：放大卡片（大字）、放在螢幕正中央；其他訊息：右下角
   const wa = screen.getPrimaryDisplay().workArea;
-  const [w, h] = popupWin.getSize();
-  popupWin.setPosition(wa.x + wa.width - w - 4, wa.y + wa.height - h - 4);
-  if (msg.priority === 'urgent') { popupWin.show(); popupWin.focus(); } else popupWin.showInactive();
+  const urgent = msg.priority === 'urgent';
+  const [w, h] = urgent ? [Math.min(720, wa.width - 40), Math.min(520, wa.height - 40)] : [456, 318];
+  popupWin.setResizable(true);
+  popupWin.setSize(w, h);
+  popupWin.setResizable(false);
+  if (urgent) popupWin.setPosition(wa.x + Math.round((wa.width - w) / 2), wa.y + Math.round((wa.height - h) / 2));
+  else popupWin.setPosition(wa.x + wa.width - w - 4, wa.y + wa.height - h - 4);
 
-  // 一般訊息 30 秒後自動收起（仍為未讀，系統匣會顯示數量）；重要與緊急訊息要使用者自己關閉
+  // 務必在螢幕最上層：每次顯示都重新設定最上層並移到最前面
+  popupWin.setAlwaysOnTop(true, 'screen-saver');
+  if (urgent) { popupWin.show(); popupWin.focus(); } else popupWin.showInactive();
+  popupWin.moveTop();
+  keepOnTop(urgent);
+
+  // 一般訊息 30 秒後自動收起（仍為未讀，系統匣會顯示數量）；重要與即時通知要使用者自己關閉
   clearTimeout(popupHideTimer);
   if (msg.priority === 'normal') popupHideTimer = setTimeout(() => { popupQueue = []; hidePopup(); }, 30000);
 }
 
+// 即時通知顯示期間，每 1.5 秒確認一次仍在最上層（避免被簡報放映、全螢幕影片等蓋住）
+let onTopTimer = null;
+function keepOnTop(on) {
+  clearInterval(onTopTimer);
+  onTopTimer = null;
+  if (!on) return;
+  onTopTimer = setInterval(() => {
+    if (!popupWin || popupWin.isDestroyed() || !popupWin.isVisible()) { clearInterval(onTopTimer); onTopTimer = null; return; }
+    popupWin.setAlwaysOnTop(true, 'screen-saver');
+    popupWin.moveTop();
+  }, 1500);
+}
+
 function hidePopup() {
   clearTimeout(popupHideTimer);
+  keepOnTop(false);
   if (popupWin && !popupWin.isDestroyed()) popupWin.hide();
 }
 
@@ -559,6 +594,23 @@ function registerIpc() {
   handle('admin:users', async () => (await api.call('adminListUsers')).users);
   handle('admin:updateUser', async (user) => { await api.call('adminUpdateUser', { user }); });
   handle('admin:messages', async () => (await api.call('adminMessages')).messages);
+  handle('msg:mySent', async () => (await api.call('mySent')).messages);
+
+  // 非圖片附件：下載到暫存資料夾後，用電腦預設的程式直接開啟（PDF、Word…）
+  handle('file:open', async (msgId, fileId) => {
+    const info = findAttachment(msgId, fileId);
+    const ext = path.extname(info.name).slice(1).toLowerCase();
+    if (fileLimits().blockedExt.includes(ext)) throw new Error(`基於安全考量，不能直接開啟 .${ext} 檔案`);
+    const dir = path.join(app.getPath('temp'), 'school-notify', fileId);
+    const file = path.join(dir, info.name.replace(/[\\/:*?"<>|]/g, '_'));
+    if (!fs.existsSync(file)) {
+      await fs.promises.mkdir(dir, { recursive: true });
+      await fs.promises.writeFile(file, await fetchAttachment(msgId, fileId));
+    }
+    const err = await shell.openPath(file);
+    if (err) throw new Error('這台電腦沒有可以開啟這個檔案的程式，請改用「另存」');
+    return file;
+  });
   handle('admin:forceDelete', async (id) => { await api.call('forceDelete', { id }); await pollOnce(true); });
 
   handle('settings:save', (settings) => {
@@ -569,6 +621,7 @@ function registerIpc() {
         .map((r) => ({ days: (r.days || []).map(Number).filter((x) => x >= 0 && x <= 6), start: r.start, end: r.end }));
     }
     if (typeof settings.sound === 'boolean') s.sound = settings.sound;
+    if (typeof settings.speakUrgent === 'boolean') s.speakUrgent = settings.speakUrgent;
     if (typeof settings.autoStart === 'boolean') { s.autoStart = settings.autoStart; applyAutoStart(); }
     if (['ask', 'hide', 'quit'].includes(settings.closeAction)) s.closeAction = settings.closeAction;
     if (typeof settings.trayMode === 'boolean' && settings.trayMode !== s.trayMode) { s.trayMode = settings.trayMode; applyTrayMode(); }

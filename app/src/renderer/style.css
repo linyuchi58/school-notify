@@ -278,3 +278,23 @@ button.file-chip:disabled { opacity: .6; cursor: wait; }
 .act.danger { color: var(--urgent); }
 .act.danger:hover { background: #fdeeee; }
 .msg .remind-info { margin-top: 6px; }
+
+/* v0.8.0 附件：點方塊直接開啟，旁邊小按鈕另存 */
+.file-wrap { display: inline-flex; align-items: stretch; }
+.file-wrap .file-tile { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.file-save { border: 1px solid #dfe5ec; border-left: none; background: #f8fafc; border-radius: 0 8px 8px 0; padding: 0 9px; cursor: pointer; color: #64748b; }
+.file-save:hover { background: #eef4fb; color: var(--text); }
+.msg.removed { opacity: .6; }
+.msg.removed .msg-body { text-decoration: line-through; }
+/* 填寫常用訊息 */
+.fill-fields { display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; align-items: center; margin-bottom: 12px; }
+.fill-fields label { font-weight: 600; white-space: nowrap; }
+.fill-fields input { width: 100%; margin: 0; }
+.fill-preview { background: #f5f9ff; border: 1px solid #d6e4fa; border-radius: 8px; padding: 8px 12px; margin: 4px 0 14px; white-space: pre-wrap; line-height: 1.7; }
+.fill-preview .ph { background: #fff1c2; color: #8a4b00; border-radius: 3px; padding: 0 2px; }
+
+/* v0.9.0 即時通知：亮黃底、大字 */
+.msg.p-urgent .msg-body {
+  background: #ffee00; color: #111; font-weight: 700; font-size: 31px; line-height: 1.45;
+  padding: 10px 14px; border-radius: 6px; border-left: 5px solid var(--urgent);
+}

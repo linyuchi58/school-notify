@@ -125,7 +125,8 @@ function route_(req) {
     case 'adminListUsers':  requireRole_(user, ['admin']); return { ok: true, users: getUsers_(true).map(publicUser_) };
     case 'adminUpdateUser': requireRole_(user, ['admin']); return adminUpdateUser_(user, req.user);
     case 'adminMessages':   requireRole_(user, ['admin']); return { ok: true, messages: listMessages_(null, true) };
-    case 'forceDelete':     requireRole_(user, ['admin']); return forceDelete_(user, req.id);
+    case 'forceDelete':     requireRole_(user, ['admin', 'poster']); return forceDelete_(user, req.id);
+    case 'mySent':          requireRole_(user, ['admin', 'poster']); return { ok: true, messages: listMessages_(null, true).filter(function (m) { return m.senderEmail === user.email; }) };
   }
   throw new Error('未知的操作：' + req.action);
 }
@@ -385,7 +386,7 @@ function send_(user, req) {
   if (targetType === 'users') targets = targets.map(lower_);
   if (targetType !== 'all' && !targets.length) throw new Error('請選擇接收對象');
   var priority = ['normal', 'important', 'urgent'].indexOf(req.priority) >= 0 ? req.priority : 'normal';
-  if (priority === 'urgent' && user.role !== 'admin') throw new Error('只有管理者可以發送「緊急」訊息');
+  if (priority === 'urgent' && user.role !== 'admin') throw new Error('只有管理者可以發送「即時通知」');
 
   var id = Utilities.getUuid();
   var lock = LockService.getScriptLock();
@@ -412,6 +413,10 @@ function forceDelete_(user, id) {
     var ids = sh.getRange(1, 1, sh.getLastRow(), 1).getValues();
     for (var i = 1; i < ids.length; i++) {
       if (String(ids[i][0]) === String(id)) {
+        // 管理者可刪任何訊息；可張貼者只能刪自己發的
+        if (user.role !== 'admin' && String(sh.getRange(i + 1, 3).getValue()).toLowerCase() !== user.email) {
+          throw new Error('只能強制刪除自己發出的訊息');
+        }
         sh.getRange(i + 1, 9, 1, 3).setValues([[true, new Date(), user.email]]);
         // 附件一併移到垃圾桶
         parseFiles_(sh.getRange(i + 1, 12).getValue()).forEach(function (f) {

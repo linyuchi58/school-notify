@@ -4,7 +4,7 @@
 const PRIORITY = {
   normal: { label: '一般', cls: 'p-normal', title: '校園公告', icon: '📢' },
   important: { label: '重要', cls: 'p-important', title: '重要通知', icon: '❗' },
-  urgent: { label: '緊急', cls: 'p-urgent', title: '緊急廣播', icon: '🚨' }
+  urgent: { label: '即時通知', cls: 'p-urgent', title: '即時通知・請立即處理', icon: '⚡' }
 };
 
 /** 發訊者頭像：取姓名第一個字，顏色依 email 固定 */

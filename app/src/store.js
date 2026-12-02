@@ -7,7 +7,7 @@ const { builtinTemplates } = require('./templates');
 const DELETED_KEEP = 10;
 
 const DEFAULT_SETTINGS = {
-  // 靜音時段：這些時間內只在左上角顯示黃底紅色閃爍小圖示（緊急訊息除外）
+  // 靜音時段：這些時間內只在左上角顯示黃底紅色閃爍小圖示（即時通知除外）
   quietRanges: [
     { days: [1, 2, 3, 4, 5], start: '08:40', end: '09:20' },
     { days: [1, 2, 3, 4, 5], start: '09:30', end: '10:10' },
@@ -18,6 +18,7 @@ const DEFAULT_SETTINGS = {
     { days: [1, 2, 4, 5], start: '15:20', end: '16:00' }
   ],
   sound: true,
+  speakUrgent: true,   // 即時通知：10 秒引導音樂後朗讀訊息
   autoStart: true,
   trayMode: true,     // 常駐在右下角系統匣
   closeAction: 'ask'  // 按視窗 X：ask 每次詢問／hide 縮小待命／quit 結束程式

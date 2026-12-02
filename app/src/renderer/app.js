@@ -69,7 +69,7 @@ function render(state) {
     const need = n.dataset.role;
     n.hidden = need === 'admin' ? !isAdmin() : !canPost();
   });
-  if ((currentTab === 'compose' && !canPost()) || (currentTab === 'admin' && !isAdmin())) gotoTab('inbox');
+  if (((currentTab === 'compose' || currentTab === 'sent') && !canPost()) || (currentTab === 'admin' && !isAdmin())) gotoTab('inbox');
 
   $('#badge-unread').hidden = !S.unread;
   $('#badge-unread').textContent = S.unread;
@@ -91,6 +91,7 @@ function gotoTab(tab) {
   $$('.panel').forEach((p) => { p.hidden = p.id !== 'tab-' + tab; });
   if (tab === 'compose') loadCompose();
   if (tab === 'admin') loadAdmin();
+  if (tab === 'sent') loadSent();
   if (tab === 'settings') { settingsDirty = false; renderSettings(); }
 }
 
@@ -113,7 +114,7 @@ function messageCard(m, opts) {
     if (s.remindAt) left.push(act('取消提醒', '取消已設定的提醒', () => run(() => window.api.remind(m.id, null), '已取消提醒')));
     right.push(act('🗑 刪除', '移到「已刪除」（可還原）', () => run(() => window.api.deleteMsg(m.id), '已移到「已刪除」')));
   }
-  if (isAdmin()) right.push(act('強制刪除', '所有人的電腦都直接刪除，無法還原', () => forceDelete(m), 'danger'));
+  if (canForceDelete(m)) right.push(act('強制刪除', '所有人的電腦都直接刪除，無法還原', () => forceDelete(m), 'danger'));
 
   const files = m.files || [];
   return el('article', {
@@ -135,14 +136,16 @@ function messageCard(m, opts) {
       m.text ? el('div', { class: 'msg-body' }, linkify(m.text)) : null,
       files.length ? el('div', { class: 'msg-files' }, files.map((f) => {
         const img = isImage(f.name);
-        return el('button', {
-          class: 'file-tile',
-          title: img ? '開啟圖片（可標註、複製、下載）' : '下載並儲存到電腦',
-          onclick: (e) => (img ? viewFile : downloadFile)(m, f, e.currentTarget)
-        },
-        el('span', { class: 'ft-ic' }, img ? '🖼' : fileIcon(f.name)),
-        el('span', { class: 'ft-name' }, f.name),
-        el('span', { class: 'ft-meta' }, `${fmtSize(f.size)}・${img ? '檢視' : '下載'}`));
+        return el('span', { class: 'file-wrap' },
+          el('button', {
+            class: 'file-tile',
+            title: img ? '點一下開啟圖片（可標註、複製、下載）' : '點一下直接開啟',
+            onclick: (e) => openAttachment(m, f, e.currentTarget)
+          },
+          el('span', { class: 'ft-ic' }, img ? '🖼' : fileIcon(f.name)),
+          el('span', { class: 'ft-name' }, f.name),
+          el('span', { class: 'ft-meta' }, `${fmtSize(f.size)}・點一下開啟`)),
+          el('button', { class: 'file-save', title: '另存到電腦', onclick: (e) => downloadFile(m, f, e.currentTarget) }, '⬇'));
       })) : null,
       s.remindAt ? el('div', { class: 'remind-info' }, `⏰ 將於 ${fullTime(s.remindAt)} 再次提醒`) : null,
       el('div', { class: 'msg-actions' }, left, el('span', { class: 'msg-sp' }), right),
@@ -168,6 +171,39 @@ const IMAGE_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'];
 function isImage(name) {
   const m = /\.([^.]+)$/.exec(name || '');
   return !!m && IMAGE_EXT.includes(m[1].toLowerCase());
+}
+
+function canForceDelete(m) {
+  return isAdmin() || (canPost() && S.user && m.senderEmail === S.user.email);
+}
+
+/** 點附件：圖片開看圖視窗，其他檔案用電腦預設程式開啟 */
+async function openAttachment(m, f, btn) {
+  if (isImage(f.name)) return viewFile(m, f, btn);
+  if (!m.state || !m.state.read) window.api.markRead(m.id);
+  btn.disabled = true;
+  const meta = btn.querySelector('.ft-meta');
+  const old = meta.textContent;
+  meta.textContent = '開啟中…';
+  try { await run(() => window.api.openFile(m.id, f.id)); } catch { /* 已顯示錯誤 */ } finally {
+    btn.disabled = false;
+    meta.textContent = old;
+  }
+}
+
+/** 另存附件（v0.6.0 改版時誤刪，v0.8.0 補回） */
+async function downloadFile(m, f, btn) {
+  if (!m.state || !m.state.read) window.api.markRead(m.id);
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = '…';
+  try {
+    const saved = await run(() => window.api.downloadFile(m.id, f.id));
+    if (saved) toast('已儲存：' + saved);
+  } catch { /* 已顯示錯誤 */ } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
 }
 
 async function viewFile(m, f, btn) {
@@ -244,10 +280,45 @@ function remindPanel(m) {
 }
 
 async function forceDelete(m) {
-  const preview = m.text.length > 40 ? m.text.slice(0, 40) + '…' : m.text;
+  const t = m.text || '（只有附件）';
+  const preview = t.length > 40 ? t.slice(0, 40) + '…' : t;
   if (!confirm(`確定要強制刪除這則訊息？\n\n「${preview}」\n\n所有人的電腦都會直接刪除，不會保留在已刪除區，且無法復原。`)) return;
   await run(() => window.api.forceDelete(m.id), '已強制刪除');
   if (currentTab === 'admin') loadAdminMessages();
+  if (currentTab === 'sent') loadSent();
+}
+
+/* ───────────────────────── 我發送的 ───────────────────────── */
+
+async function loadSent() {
+  const box = $('#sent-list');
+  box.replaceChildren(el('div', { class: 'empty' }, '載入中…'));
+  try {
+    const list = await window.api.mySent();
+    box.replaceChildren(...(list.length ? list.map(manageCard) : [el('div', { class: 'empty' }, '最近 30 天沒有發送過訊息')]));
+  } catch (e) {
+    box.replaceChildren(el('div', { class: 'empty' }, e.message));
+  }
+}
+
+/** 管理用的訊息卡（我發送的、管理頁）：顯示狀態與強制刪除 */
+function manageCard(m) {
+  const p = PRIORITY[m.priority] || PRIORITY.normal;
+  return el('article', { class: `msg ${p.cls}` + (m.forceDeleted ? ' removed' : '') },
+    avatar(m.senderName, m.senderEmail),
+    el('div', { class: 'msg-main' },
+      el('div', { class: 'msg-top' },
+        el('span', { class: 'msg-name' }, m.senderName || m.senderEmail),
+        extChip(m.senderExt),
+        m.priority !== 'normal' ? el('span', { class: 'prio-badge' }, `${p.icon} ${p.label}`) : null,
+        m.forceDeleted ? el('span', { class: 'chip small danger' }, `已強制刪除（${m.forceDeletedBy}）`) : null,
+        el('span', { class: 'msg-sp' }),
+        el('time', { class: 'msg-time', title: fullTime(m.createdAt) }, fmtTime(m.createdAt))),
+      el('div', { class: 'msg-to' }, '發給 ' + targetLabel(m).replace(/^群組：/, '')),
+      m.text ? el('div', { class: 'msg-body' }, linkify(m.text)) : null,
+      (m.files || []).length ? el('div', { class: 'msg-to' }, `📎 ${m.files.map((f) => f.name).join('、')}`) : null,
+      m.forceDeleted ? null : el('div', { class: 'msg-actions' }, el('span', { class: 'msg-sp' }),
+        el('button', { class: 'act danger', title: '所有人的電腦都直接刪除，無法還原', onclick: () => forceDelete(m) }, '強制刪除'))));
 }
 
 let inboxFilter = 'all';   // all | unread | important
@@ -276,7 +347,7 @@ function renderInbox() {
     if (g !== group) { group = g; nodes.push(el('div', { class: 'day-head' }, g)); }
     nodes.push(messageCard(m, {}));
   }
-  const emptyText = { all: '目前沒有訊息', unread: '🎉 沒有未讀訊息', important: '沒有重要或緊急訊息' }[inboxFilter];
+  const emptyText = { all: '目前沒有訊息', unread: '🎉 沒有未讀訊息', important: '沒有重要或即時通知' }[inboxFilter];
   $('#inbox-list').replaceChildren(...(nodes.length ? nodes : [el('div', { class: 'empty' }, emptyText)]));
 }
 
@@ -374,7 +445,7 @@ async function sendMessage() {
   if (/【[^】]*】/.test(text) && !confirm('訊息裡還有【】沒有填寫，確定要送出嗎？')) return;
   const priority = $('#c-priority').value;
   const who = targetType === 'all' ? '全體' : targetType === 'groups' ? targets.join('、') : `${targets.length} 位指定人員`;
-  if (priority === 'urgent' && !confirm(`確定以「緊急」發送給 ${who}？\n緊急訊息會在所有對象電腦上立即跳出。`)) return;
+  if (priority === 'urgent' && !confirm(`確定以「即時通知」發送給 ${who}？\n即時通知會在所有對象電腦的螢幕最上層立即跳出（上課靜音時段也會跳出），請只用在需要幾分鐘內處理的事情。`)) return;
 
   const btn = $('#btn-send');
   btn.disabled = true;
@@ -415,6 +486,7 @@ function renderSettings() {
   if (!S || !S.settings) return;
   $('#quiet-list').replaceChildren(...S.settings.quietRanges.map(quietRow));
   $('#s-sound').checked = !!S.settings.sound;
+  $('#s-speak').checked = S.settings.speakUrgent !== false;
   $('#s-autostart').checked = !!S.settings.autoStart;
   $('#s-ext').value = (S.user && S.user.ext) || '';
   $('#s-tray').checked = S.settings.trayMode !== false;
@@ -441,6 +513,7 @@ async function saveSettings() {
   await run(() => window.api.saveSettings({
     quietRanges,
     sound: $('#s-sound').checked,
+    speakUrgent: $('#s-speak').checked,
     autoStart: $('#s-autostart').checked,
     trayMode: $('#s-tray').checked,
     closeAction: $('#s-close').value
@@ -518,20 +591,7 @@ async function loadAdminMessages() {
   box.replaceChildren(el('div', { class: 'empty' }, '載入中…'));
   try {
     const list = await window.api.adminMessages();
-    box.replaceChildren(...(list.length ? list.map((m) => {
-      const p = PRIORITY[m.priority] || PRIORITY.normal;
-      return el('article', { class: `card ${p.cls}` + (m.forceDeleted ? ' removed' : '') },
-        el('div', { class: 'card-head' },
-          m.priority !== 'normal' ? el('span', { class: 'prio' }, p.label) : null,
-          el('strong', {}, m.senderName || m.senderEmail),
-          extChip(m.senderExt),
-          el('span', { class: 'muted small' }, fmtTime(m.createdAt)),
-          el('span', { class: 'chip small' }, targetLabel(m)),
-          m.forceDeleted ? el('span', { class: 'chip small danger' }, `已強制刪除（${m.forceDeletedBy}）`) : null),
-        el('div', { class: 'card-body' }, linkify(m.text)),
-        m.forceDeleted ? null : el('div', { class: 'card-actions' },
-          el('button', { class: 'btn small danger', onclick: () => forceDelete(m) }, '強制刪除')));
-    }) : [el('div', { class: 'empty' }, '沒有訊息')]));
+    box.replaceChildren(...(list.length ? list.map(manageCard) : [el('div', { class: 'empty' }, '沒有訊息')]));
   } catch (e) {
     box.replaceChildren(el('div', { class: 'empty' }, e.message));
   }
@@ -572,8 +632,9 @@ $('#btn-add-quiet').addEventListener('click', () => {
   settingsDirty = true;
 });
 $('#btn-save-settings').addEventListener('click', saveSettings);
-['#s-sound', '#s-autostart', '#s-tray', '#s-close'].forEach((q) => $(q).addEventListener('change', () => { settingsDirty = true; }));
+['#s-sound', '#s-speak', '#s-autostart', '#s-tray', '#s-close'].forEach((q) => $(q).addEventListener('change', () => { settingsDirty = true; }));
 $('#s-ext').addEventListener('input', () => { settingsDirty = true; });
+$('#btn-sent-refresh').addEventListener('click', loadSent);
 $('#btn-check-update').addEventListener('click', async () => {
   const b = $('#btn-check-update');
   b.disabled = true;

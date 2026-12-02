@@ -50,6 +50,7 @@
       <button class="tab active" data-tab="inbox">收件匣 <span id="badge-unread" class="badge" hidden></span></button>
       <button class="tab" data-tab="deleted">已刪除</button>
       <button class="tab" data-tab="compose" data-role="poster">發送訊息</button>
+      <button class="tab" data-tab="sent" data-role="poster">我發送的</button>
       <button class="tab" data-tab="settings">設定</button>
       <button class="tab" data-tab="admin" data-role="admin">管理</button>
       <div class="sidebar-foot">
@@ -67,7 +68,7 @@
           <div class="seg" role="tablist">
             <button data-filter="all" class="on">全部 <span class="n"></span></button>
             <button data-filter="unread">未讀 <span class="n"></span></button>
-            <button data-filter="important">重要／緊急 <span class="n"></span></button>
+            <button data-filter="important">重要／即時 <span class="n"></span></button>
           </div>
           <span class="msg-sp"></span>
           <div class="row gap">
@@ -85,6 +86,16 @@
           <h2>已刪除 <span class="muted small">（只保留最近 10 筆）</span></h2>
         </header>
         <div id="deleted-list" class="list"></div>
+      </div>
+
+      <!-- 我發送的 -->
+      <div class="panel" id="tab-sent" hidden>
+        <header class="panel-head">
+          <h2>我發送的 <span class="muted small">（最近 30 天；可強制刪除自己發出的訊息）</span></h2>
+          <span class="msg-sp"></span>
+          <button id="btn-sent-refresh" class="btn small">⟳ 重新整理</button>
+        </header>
+        <div id="sent-list" class="list"></div>
       </div>
 
       <!-- 發送 -->
@@ -122,7 +133,7 @@
             <select id="c-priority">
               <option value="normal">一般</option>
               <option value="important">重要（通知卡片不會自動收起）</option>
-              <option value="urgent" data-role="admin">緊急（不受靜音時段限制）</option>
+              <option value="urgent" data-role="admin">⚡ 即時通知（需幾分鐘內處理：螢幕最上層大字彈出，不受靜音時段限制）</option>
             </select>
           </label>
 
@@ -164,6 +175,18 @@
         </aside>
         </div>
 
+        <dialog id="fill-dialog" class="fav-dialog">
+          <h3>填寫常用訊息</h3>
+          <div id="fill-fields" class="fill-fields"></div>
+          <div class="muted small">預覽</div>
+          <div id="fill-preview" class="fill-preview"></div>
+          <div class="row gap end">
+            <button id="fill-raw" class="btn ghost" title="不填表，直接把範本放進訊息框">直接放進訊息框</button>
+            <button id="fill-cancel" class="btn">取消</button>
+            <button id="fill-ok" class="btn primary">套用</button>
+          </div>
+        </dialog>
+
         <dialog id="fav-dialog" class="fav-dialog">
           <h3 id="fd-title"></h3>
           <input id="fd-name" placeholder="名單名稱，例如：低年級導師">
@@ -186,11 +209,12 @@
             <input id="s-ext" maxlength="12" inputmode="tel" placeholder="例如：123" style="max-width: 200px">
           </div>
           <div class="field">
-            <span>靜音時段 <span class="muted small">— 這些時間收到訊息，只在螢幕左上角顯示黃底紅色閃爍小圖示（緊急訊息除外）</span></span>
+            <span>靜音時段 <span class="muted small">— 這些時間收到訊息，只在螢幕左上角顯示黃底紅色閃爍小圖示（即時通知除外）</span></span>
             <div id="quiet-list"></div>
             <button id="btn-add-quiet" class="btn small">＋ 新增時段</button>
           </div>
           <label class="check"><input type="checkbox" id="s-sound"> 通知時播放提示音</label>
+          <label class="check"><input type="checkbox" id="s-speak"> 即時通知：先播 10 秒引導音樂，再朗讀訊息內容 <span class="muted small">— 播放中可按通知上的「關閉語音」</span></label>
           <label class="check"><input type="checkbox" id="s-autostart"> 開機時自動啟動</label>
           <label class="check"><input type="checkbox" id="s-tray"> 常駐在右下角系統匣 <span class="muted small">— 關掉後，程式改為縮小在工作列</span></label>
           <label class="field">

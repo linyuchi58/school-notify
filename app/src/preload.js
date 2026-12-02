@@ -41,6 +41,8 @@ contextBridge.exposeInMainWorld('api', {
   adminUsers: () => call('admin:users'),
   adminUpdateUser: (u) => call('admin:updateUser', u),
   adminMessages: () => call('admin:messages'),
+  mySent: () => call('msg:mySent'),
+  openFile: (msgId, fileId) => call('file:open', msgId, fileId),
   forceDelete: (id) => call('admin:forceDelete', id),
   saveSettings: (s) => call('settings:save', s),
   openExternal: (url) => call('open:external', url),

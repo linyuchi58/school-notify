@@ -41,8 +41,27 @@
       background: var(--accent-soft); border-left: 3px solid var(--accent);
       white-space: pre-wrap; word-break: break-word; line-height: 1.65; font-size: 16px;
     }
-    .p-urgent .body { font-weight: 600; font-size: 17px; }
-    .att { margin: 6px 14px 0; font-size: 12.5px; color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .p-urgent .body {
+      background: #ffee00; border-left: 6px solid #dc2626; color: #111;
+      font-weight: 700; font-size: 32px; line-height: 1.45; padding: 14px 18px;
+    }
+    .p-urgent .body a { color: #1d4ed8; }
+    .p-urgent .hd { font-size: 17px; padding-top: 11px; padding-bottom: 11px; }
+    .p-urgent .who-name { font-size: 18px; }
+    .p-urgent .b-primary { font-size: 17px; padding: 9px 26px; }
+    .mute {
+      margin: 8px 14px 0; padding: 10px 14px; border-radius: 10px; cursor: pointer;
+      background: #111827; color: #ffee00; border: 3px solid #ffee00; font-size: 19px; font-weight: 800; letter-spacing: 1px;
+      box-shadow: 0 2px 8px rgba(0,0,0,.25);
+    }
+    .mute:hover { background: #000; }
+    .mute.counting { animation: pulse 1s ease-in-out infinite; }
+    @keyframes pulse { 50% { transform: scale(1.015); } }
+    .mute.idle { background: #fff; color: #1f2937; border: 2px solid #cbd5e1; font-size: 15px; font-weight: 700; box-shadow: none; animation: none; }
+    .att { margin: 6px 14px 0; display: flex; gap: 6px; overflow-x: auto; }
+    .att-chip { flex-shrink: 0; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: #f1f5f9;
+      border: 1px solid #d5dde8; border-radius: 6px; padding: 2px 9px; font-size: 12.5px; cursor: pointer; color: #1e3a8a; }
+    .att-chip:hover { background: #e2ebf7; }
     .snooze { margin: 8px 14px 0; padding: 6px 10px; background: #fffbea; border: 1px solid #f1e2a6; border-radius: 8px; }
 
     .ft { display: flex; align-items: center; gap: 6px; padding: 10px 14px 12px; }
@@ -80,6 +99,7 @@
     </div>
 
     <div id="text" class="body"></div>
+    <button id="btn-mute" class="mute" hidden></button>
     <div id="att" class="att" hidden></div>
 
     <div id="snooze" class="snooze" hidden>
@@ -98,6 +118,7 @@
   </div>
 
   <script src="common.js"></script>
+  <script src="announce.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

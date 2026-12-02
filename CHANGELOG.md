@@ -5,6 +5,61 @@
 - 次版號：新增功能或頁面
 - 修訂號：修正錯誤、文字、樣式微調
 
+## v0.10.0 — 2026-12-02
+新增
+- 即時通知語音播報：
+  - 跳出時先播放約 10 秒的引導音樂（程式即時合成的原創鐘聲旋律，最後漸弱），再用電腦的中文語音朗讀「即時通知。發訊者，分機…。訊息內容」（網址會唸成「網址」）
+  - 訊息下方新增醒目的黑底黃字大按鈕「🔇 關閉語音（N 秒後開始朗讀訊息）」，會倒數；正在上課的老師可在 10 秒內按下，就不會唸出訊息
+  - 朗讀中按鈕變成「🔇 停止朗讀」；結束或關閉後變成「🔊 朗讀訊息」，可再聽一次
+  - 按「知道了」、稍後提醒、關閉、開啟訊息中心，或卡片收起時，聲音一律立即停止
+  - 每則即時通知只自動播報一次
+- 設定頁新增「即時通知：先播 10 秒引導音樂，再朗讀訊息內容」（預設開啟；需同時開啟「通知時播放提示音」）
+- 即時通知會排到通知佇列的最前面，不會被其他訊息擋住
+
+說明
+- 朗讀使用 Windows 內建的中文語音（例如 Microsoft Hanhan／Yating／Zhiwei），台灣版 Windows 通常已內建；若電腦沒有中文語音，會改用其他可用的語音
+
+影響檔案：app/src/renderer/announce.js（新）、app/src/renderer/popup.html、app/src/renderer/popup.js、app/src/renderer/index.html、app/src/renderer/app.js、app/src/main.js、app/src/store.js、app/package.json
+
+## v0.9.0 — 2026-12-02
+變更
+- 「緊急」改名為「⚡ 即時通知」（用於需要幾分鐘內立即處理的事），發送選項、收件匣標籤、篩選、確認視窗、說明文字一併更新
+- 即時通知的通知卡片：
+  - 紅底標題「⚡ 即時通知・請立即處理」
+  - 訊息文字改為亮黃色底、字體加大一倍（32 px 粗體）
+  - 卡片放大為約 720×520，並顯示在螢幕正中央
+  - 務必在螢幕最上層：每次顯示都重新設為最上層並移到最前面；顯示期間每 1.5 秒再確認一次，避免被簡報放映、全螢幕影片等蓋住
+- 一般與重要訊息的卡片每次顯示時也會重新確認在最上層
+- 收件匣中的即時通知也以亮黃底、大字顯示
+
+後台（可選）
+- 只改了非管理者發送即時通知時的錯誤訊息文字；不更新也不影響使用
+
+影響檔案：app/src/main.js、app/src/store.js、app/src/renderer/common.js、app/src/renderer/app.js、app/src/renderer/index.html、app/src/renderer/popup.html、app/src/renderer/style.css、gas/Code.gs、README.md、app/package.json
+
+## v0.8.0 — 2026-12-02
+新增
+- 可張貼者可以強制刪除「自己發出的」訊息（管理者仍可刪除所有訊息）：
+  - 收件匣中自己發的訊息會出現「強制刪除」
+  - 新增「我發送的」分頁：列出自己最近 30 天發出的訊息與是否已被強制刪除，可在這裡強制刪除
+  - 後台會檢查發訊者，不能刪別人的訊息
+- 附件點一下直接開啟：
+  - 收件匣：點附件方塊即開啟（圖片開看圖視窗；PDF、Word、Excel 等用電腦預設程式開啟），旁邊小「⬇」按鈕可另存
+  - 右下角通知卡片：附件改成可點的按鈕，點一下直接開啟，不用先開訊息中心
+  - 不能開啟執行檔類型（與上傳限制相同）
+- 常用訊息「填寫表」：點有【】的範本時跳出表單，每個【】一個欄位（例如 班級、姓名、地點），即時預覽；
+  會記住最近填過的內容，下次可從下拉選單直接挑（例如常用的班級）。Enter 跳下一格、最後一格按 Enter 套用；
+  也可按「直接放進訊息框」沿用原本的 Tab 填寫方式
+
+修正
+- v0.6.0 介面改版時誤刪「另存附件」功能，導致非圖片附件點了沒反應；已補回
+- 強制刪除只有附件、沒有文字的訊息時會出錯
+
+後台
+- 需要更新：forceDelete 開放給可張貼者（只限自己的訊息）、新增 mySent 操作。貼上新版 gas/Code.gs 後發佈新版本即可（不需重跑 setup）
+
+影響檔案：gas/Code.gs、app/src/main.js、app/src/preload.js、app/src/renderer/app.js、app/src/renderer/fav.js、app/src/renderer/index.html、app/src/renderer/popup.html、app/src/renderer/popup.js、app/src/renderer/style.css、app/package.json
+
 ## v0.7.2 — 2026-12-02
 新增
 - 中文下載頁（GitHub Pages）：https://linyuchi58.github.io/school-notify/
