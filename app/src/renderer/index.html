@@ -91,7 +91,7 @@
       <!-- 我發送的 -->
       <div class="panel" id="tab-sent" hidden>
         <header class="panel-head">
-          <h2>我發送的 <span class="muted small">（最近 30 天；可強制刪除自己發出的訊息）</span></h2>
+          <h2>我發送的 <span class="muted small">（最近 30 天；可查看誰已按「知道了」、再提醒還沒按的人、強制刪除）</span></h2>
           <span class="msg-sp"></span>
           <button id="btn-sent-refresh" class="btn small">⟳ 重新整理</button>
         </header>
@@ -136,6 +136,16 @@
               <option value="urgent" data-role="admin">⚡ 即時通知（需幾分鐘內處理：螢幕最上層大字彈出，不受靜音時段限制）</option>
             </select>
           </label>
+
+          <div class="field">
+            <span>通知有效到 <span class="muted small">— 過了截止時間，還沒看到的人不會再跳出通知（訊息仍保留在收件匣，變成灰色）</span></span>
+            <div id="c-expire" class="expire-btns"></div>
+            <div id="c-expire-custom" class="expire-custom" hidden>
+              <input id="c-expire-range" type="range" min="1" max="288" step="1" value="12">
+              <span id="c-expire-custom-label" class="expire-custom-label"></span>
+            </div>
+            <div id="c-expire-summary" class="muted small"></div>
+          </div>
 
           <div class="row gap">
             <button id="btn-send" class="btn primary">送出</button>
@@ -211,7 +221,10 @@
           <div class="field">
             <span>靜音時段 <span class="muted small">— 這些時間收到訊息，只在螢幕左上角顯示黃底紅色閃爍小圖示（即時通知除外）</span></span>
             <div id="quiet-list"></div>
-            <button id="btn-add-quiet" class="btn small">＋ 新增時段</button>
+            <div class="row gap">
+              <button id="btn-add-quiet" class="btn small">＋ 新增時段</button>
+              <button id="btn-quiet-from-school" class="btn small" title="把管理者設定的全校上課時間，設為我的靜音時段">📅 依學校上課時間設定</button>
+            </div>
           </div>
           <label class="check"><input type="checkbox" id="s-sound"> 通知時播放提示音</label>
           <label class="check"><input type="checkbox" id="s-speak"> 即時通知：先播 10 秒引導音樂，再朗讀訊息內容 <span class="muted small">— 播放中可按通知上的「關閉語音」</span></label>
@@ -250,6 +263,7 @@
           <div class="row gap">
             <button class="btn small subtab active" data-sub="users">使用者名單</button>
             <button class="btn small subtab" data-sub="messages">全部訊息</button>
+            <button class="btn small subtab" data-sub="schedule">上課時間</button>
             <button id="btn-admin-reload" class="btn small">重新載入</button>
           </div>
         </header>
@@ -271,6 +285,23 @@
         </div>
         <div id="admin-messages" hidden>
           <div id="a-messages" class="list"></div>
+        </div>
+        <div id="admin-schedule" class="form" hidden>
+          <p class="muted small">全校共用：發送訊息時的「下一節課的上課前」與「今天放學前」都依這裡計算，所有可張貼的老師會自動套用，不需各自設定。老師也可以在「設定」頁按一下，把這些時間設為自己的靜音時段。</p>
+          <div id="sch-default" class="warn small" hidden>目前使用的是程式預設的上課時間，請依學校作息修改後按「儲存」。</div>
+          <div class="field">
+            <span>上課時間（週一到週五，每一節的上課～下課）</span>
+            <div id="sch-list"></div>
+            <div><button id="btn-sch-add" class="btn small">＋ 新增一節</button></div>
+          </div>
+          <div class="field">
+            <span>放學時間 <span class="muted small">— 「今天放學前」用這個時間；留白代表那天不提供</span></span>
+            <div id="sch-dismissal" class="row gap"></div>
+          </div>
+          <div class="row gap">
+            <button id="btn-sch-save" class="btn primary">儲存（全校套用）</button>
+            <span id="sch-status" class="muted small"></span>
+          </div>
         </div>
       </div>
     </main>

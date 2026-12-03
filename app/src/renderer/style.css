@@ -298,3 +298,40 @@ button.file-chip:disabled { opacity: .6; cursor: wait; }
   background: #ffee00; color: #111; font-weight: 700; font-size: 31px; line-height: 1.45;
   padding: 10px 14px; border-radius: 6px; border-left: 5px solid var(--urgent);
 }
+
+/* 已按「知道了」名單（我發送的、管理頁） */
+.act.ack-btn { color: #b45309; font-weight: 600; }
+.act.ack-btn:hover { background: #fff4e0; }
+.act.ack-btn.all { color: #15803d; }
+.act.ack-btn.all:hover { background: #e9f8ee; }
+.ack-panel { margin-top: 8px; padding: 10px 12px; background: #f8fafc; border: 1px solid #e5e9ef; border-radius: 8px; }
+.ack-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ack-head { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+.ack-col.ok .ack-head { color: #15803d; }
+.ack-col.wait .ack-head { color: #b45309; }
+.ack-col ul { margin: 0; padding-left: 18px; max-height: 220px; overflow: auto; font-size: 14px; line-height: 1.7; }
+.ack-foot { margin-top: 8px; align-items: center; }
+
+/* 通知有效到（截止時間） */
+.expire-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.exp-btn { border: 1px solid var(--line, #d6dbe3); background: #fff; color: #374151; border-radius: 16px; padding: 4px 12px; font-size: 13px; cursor: pointer; }
+.exp-btn:hover { background: #f0f2f5; }
+.exp-btn:disabled { opacity: .45; cursor: default; }
+.exp-btn small { font-size: 12px; opacity: .85; }
+.exp-btn.next { border: 2px solid #ea8a00; color: #9a4f00; font-weight: 700; padding: 4px 14px; background: #fff8ec; }
+.exp-btn.next:hover { background: #ffefd2; }
+.exp-btn.on { background: var(--primary); color: var(--primary-ink, #fff); border-color: var(--primary); font-weight: 700; }
+.exp-btn.next.on { background: #ea8a00; border-color: #ea8a00; color: #fff; }
+.expire-custom { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+.expire-custom input[type=range] { flex: 1; max-width: 420px; }
+.expire-custom-label { font-weight: 700; color: #9a4f00; min-width: 200px; }
+#c-expire-summary { margin-top: 6px; }
+
+/* 截止時間標籤與過期訊息 */
+.exp-chip { font-size: 12px; padding: 1px 8px; border-radius: 10px; background: #fff4e0; color: #9a4f00; white-space: nowrap; }
+.exp-chip.over { background: #eceff3; color: #6b7280; }
+.exp-chip.done { background: #e9f8ee; color: #15803d; }
+.msg.expired { opacity: .6; filter: grayscale(.8); }
+.msg.expired:hover { opacity: .85; }
+.sch-no { min-width: 48px; font-weight: 600; color: #4b5563; }
+#admin-schedule .warn { color: #b45309; margin: 6px 0; }

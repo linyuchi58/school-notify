@@ -29,6 +29,22 @@ class Store {
     this.file = path.join(app.getPath('userData'), 'data.json');
     this.data = this._load();
     this._timer = null;
+    this._migrateAcks();
+  }
+
+  /** v0.11.0 更新前已讀的訊息：視為已按「知道了」，補回報給後台 */
+  _migrateAcks() {
+    const d = this.data;
+    if (d.ackMigrated) return;
+    for (const [id, s] of Object.entries(d.state)) {
+      const m = d.messages[id];
+      if (m && s.read && !s.remindAt && !s.ackedAt && m.senderEmail !== d.account) {
+        s.ackedAt = Date.now();
+        d.pendingAcks[id] = s.ackedAt;
+      }
+    }
+    d.ackMigrated = true;
+    this.save();
   }
 
   _load() {
@@ -42,6 +58,8 @@ class Store {
       messages: d.messages || {},          // id → 訊息
       state: d.state || {},                // id → { read, deleted, deletedAt, remindAt, notified, firstSeen }
       purged: d.purged || {},              // id → 時間；已永久移除，不再接收
+      pendingAcks: d.pendingAcks || {},    // id → 時間；按了「知道了」但還沒回報給後台
+      ackMigrated: !!d.ackMigrated,
       settings: { ...DEFAULT_SETTINGS, ...(d.settings || {}) },
       // 常用訊息與常用名單：存在這台電腦，換帳號也保留
       templates: Array.isArray(d.templates) ? d.templates : builtinTemplates(),
@@ -63,7 +81,7 @@ class Store {
 
   /** 換帳號或登出時清掉訊息，但保留本機設定 */
   resetAccount(email) {
-    Object.assign(this.data, { account: email, user: null, version: '', messages: {}, state: {}, purged: {} });
+    Object.assign(this.data, { account: email, user: null, version: '', messages: {}, state: {}, purged: {}, pendingAcks: {} });
     this.save();
   }
 
@@ -89,6 +107,24 @@ class Store {
         else newIds.push(m.id);
       }
     }
+    // 同一帳號在別台電腦按過「知道了」：這台也視為已讀
+    for (const id of res.myAcks || []) {
+      const s = d.state[id];
+      if (!s || s.ackedAt) continue;
+      s.ackedAt = Date.now();
+      if (!s.remindAt) s.read = true;
+    }
+
+    // 發訊者按了「再提醒還沒按的人」：還沒按「知道了」的，重新跳出通知
+    for (const m of res.messages || []) {
+      const s = d.state[m.id];
+      if (!s || !m.nudgedAt || m.nudgedAt <= (s.nudgeSeen || 0)) continue;
+      const first = s.nudgeSeen == null && newIds.includes(m.id);
+      s.nudgeSeen = m.nudgedAt;
+      if (first || s.ackedAt || s.deleted || m.senderEmail === myEmail || isExpired(m)) continue;
+      Object.assign(s, { read: false, notified: null, remindAt: null, reminded: true });
+    }
+
     // 管理端強制刪除：直接移除，不進已刪除區
     for (const id of res.forceDeletedIds || []) this.purge(id);
 
@@ -110,18 +146,29 @@ class Store {
   purge(id) {
     delete this.data.messages[id];
     delete this.data.state[id];
+    delete this.data.pendingAcks[id];
     this.data.purged[id] = Date.now();
+  }
+
+  /** 記下「知道了」，等下次連線時回報後台（自己發的訊息不用回報） */
+  ack(id) {
+    const m = this.data.messages[id];
+    const s = this.st(id);
+    if (!m || s.ackedAt || m.senderEmail === this.data.account) return;
+    s.ackedAt = Date.now();
+    this.data.pendingAcks[id] = s.ackedAt;
   }
 
   markRead(id) {
     if (!this.data.messages[id]) return;
     const s = this.st(id);
     s.read = true;
+    this.ack(id);
     this.save();
   }
 
   markAllRead() {
-    for (const id of Object.keys(this.data.messages)) this.st(id).read = true;
+    for (const id of Object.keys(this.data.messages)) { this.st(id).read = true; this.ack(id); }
     this.save();
   }
 
@@ -130,6 +177,7 @@ class Store {
     if (!this.data.messages[id]) return;
     const s = this.st(id);
     Object.assign(s, { deleted: true, deletedAt: Date.now(), read: true, remindAt: null });
+    this.ack(id); // 刪除也代表已經看過
     const deleted = Object.entries(this.data.state)
       .filter(([, x]) => x.deleted)
       .sort((a, b) => b[1].deletedAt - a[1].deletedAt);
@@ -157,6 +205,10 @@ class Store {
   dueReminders(now = Date.now()) {
     const due = [];
     for (const [id, s] of Object.entries(this.data.state)) {
+      if (s.remindAt && s.remindAt <= now && isExpired(this.data.messages[id], now)) {
+        s.remindAt = null; // 已過期：不再提醒
+        continue;
+      }
       if (s.remindAt && s.remindAt <= now && !s.deleted && this.data.messages[id]) {
         Object.assign(s, { remindAt: null, read: false, notified: null, reminded: true });
         due.push(id);
@@ -166,12 +218,22 @@ class Store {
     return due;
   }
 
-  unreadIds() {
+  /** 還沒按「知道了」、而且還沒過期的訊息（過期的不再提醒，也不算在未讀數量） */
+  unreadIds(now = Date.now()) {
     return Object.keys(this.data.messages).filter((id) => {
       const s = this.data.state[id];
-      return s && !s.read && !s.deleted;
+      return s && !s.read && !s.deleted && !isExpired(this.data.messages[id], now);
     });
   }
+
+  expiredIds(now = Date.now()) {
+    return Object.keys(this.data.messages).filter((id) => isExpired(this.data.messages[id], now));
+  }
+}
+
+/** 已過截止時間，或發送者已標示「已處理，不用再通知」 */
+function isExpired(m, now = Date.now()) {
+  return !!(m && (m.closedAt || (m.expiresAt && now >= m.expiresAt)));
 }
 
 /** 現在是否在靜音時段內 */
@@ -181,4 +243,4 @@ function isQuiet(ranges, date = new Date()) {
   return (ranges || []).some((r) => (r.days || []).includes(day) && r.start && r.end && hm >= r.start && hm < r.end);
 }
 
-module.exports = { Store, isQuiet, DELETED_KEEP };
+module.exports = { Store, isQuiet, isExpired, DELETED_KEEP };

@@ -4,7 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const { Auth, AuthError } = require('./auth');
 const { Api } = require('./api');
-const { Store, isQuiet } = require('./store');
+const { Store, isQuiet, isExpired } = require('./store');
 const { builtinTemplates } = require('./templates');
 const { Updater } = require('./updater');
 
@@ -14,7 +14,7 @@ const PRELOAD = path.join(__dirname, 'preload.js');
 
 let cfg = null;
 let auth, api, store;
-let tray = null, mainWin = null, popupWin = null, flasherWin = null;
+let tray = null, mainWin = null, popupWin = null, flasherWin = null, soundWin = null;
 let pollTimer = null, polling = false, online = false, lastError = '';
 let popupQueue = [];
 let popupHideTimer = null;
@@ -60,6 +60,7 @@ function snapshot() {
     lastError,
     quiet: isQuiet(d.settings.quietRanges),
     unread: store.unreadIds().length,
+    expired: store.expiredIds(),   // 已過期的訊息（到期時讓畫面重繪成灰色）
     templates: d.templates,
     lists: d.lists,
     appVersion: app.getVersion()
@@ -78,6 +79,7 @@ function broadcast() {
     updateTray();
   }
   updateFlasher();
+  updateTaskbar();
 }
 
 /* ───────────────────────── 輪詢後台 ───────────────────────── */
@@ -94,6 +96,7 @@ async function pollOnce(full = false) {
   polling = true;
   try {
     const d = store.data;
+    await flushAcks();
     const res = await api.call('poll', { version: d.version, full: full || !d.version });
     online = true;
     lastError = '';
@@ -115,6 +118,22 @@ async function pollOnce(full = false) {
   }
 }
 
+/** 把按過「知道了」的訊息回報後台（失敗就留著，下次再送） */
+async function flushAcks() {
+  const pending = store.data.pendingAcks;
+  const ids = Object.keys(pending).filter((id) => store.data.messages[id]).slice(0, 200);
+  for (const id of Object.keys(pending)) if (!store.data.messages[id]) delete pending[id];
+  if (!ids.length) return;
+  try {
+    await api.call('ack', { ids });
+    ids.forEach((id) => delete pending[id]);
+    store.save();
+  } catch (e) {
+    // 後台還沒更新（未知的操作）時，留到後台更新後再送；其他錯誤也下次再試
+    if (e instanceof AuthError) throw e;
+  }
+}
+
 /* ───────────────────────── 通知判斷 ───────────────────────── */
 
 function evaluate() {
@@ -126,20 +145,186 @@ function evaluate() {
 
   // 舊的在前，讓彈窗依時間順序出現
   const unread = store.unreadIds().sort((a, b) => d.messages[a].createdAt - d.messages[b].createdAt);
+  let newWhileLocked = false;
   for (const id of unread) {
     const s = d.state[id];
     const urgent = d.messages[id].priority === 'urgent';
     if (quiet && !urgent) {
       if (!s.notified) { s.notified = 'flasher'; changed = true; }
     } else if (s.notified !== 'popup') {
+      if (isLocked()) {
+        // 螢幕鎖定中：卡片會被鎖定畫面蓋住，先用聲音提醒，解鎖後才跳出卡片
+        if (!lockPending.has(id)) { lockPending.add(id); newWhileLocked = true; }
+        continue;
+      }
       // 非靜音時段（或即時通知），以及靜音時段結束後，跳出通知卡片
       s.notified = 'popup';
       changed = true;
+      lockPending.delete(id);
       enqueuePopup(id);
     }
   }
   if (changed) store.save();
+  // 顯示中的卡片若已過期或已處理，自動收起或換下一則
+  if (popupQueue.some((id) => isExpired(d.messages[id]))) showPopup(false);
+  lockAlertTick(newWhileLocked);
   broadcast();
+}
+
+/* ───────────────────────── 螢幕鎖定時的聲音提醒 ───────────────────────── */
+
+const LOCK_REPEAT_MS = 10 * 60000;  // 每 10 分鐘再響一次
+const LOCK_MAX_TIMES = 5;           // 最多響 5 次
+let screenLocked = false;
+const lockPending = new Set();      // 鎖定期間進來、還沒跳出卡片的訊息
+let lockAlert = { times: 0, lastAt: 0 };
+
+let idleLockSupported = false;   // 這台電腦能不能用「閒置狀態」判斷鎖定
+function systemLocked() {
+  try {
+    const locked = powerMonitor.getSystemIdleState(1) === 'locked';
+    if (locked) idleLockSupported = true;
+    return locked;
+  } catch { return false; }
+}
+function isLocked() {
+  return screenLocked || systemLocked();
+}
+/** 補強：有時收不到鎖定／解鎖事件，每 5 秒自己確認一次 */
+function checkLockState() {
+  const sys = systemLocked();
+  if (sys && !screenLocked) onLock();
+  else if (!sys && screenLocked && idleLockSupported) onUnlock();
+}
+
+function lockAlertTick(hasNew) {
+  const d = store.data;
+  // 已讀、刪除或延後的就不用再提醒
+  for (const id of [...lockPending]) {
+    const s = d.state[id];
+    if (!d.messages[id] || !s || s.read || s.deleted || isExpired(d.messages[id])) lockPending.delete(id);
+  }
+  if (!lockPending.size || !isLocked()) return;
+  if (hasNew) lockAlert = { times: 0, lastAt: 0 };   // 有新訊息就重新算 5 次
+  if (lockAlert.times >= LOCK_MAX_TIMES) return;
+  if (lockAlert.lastAt && Date.now() - lockAlert.lastAt < LOCK_REPEAT_MS) return;
+  // 靜音時段中只有即時通知會響
+  const quiet = isQuiet(d.settings.quietRanges);
+  const ids = [...lockPending].filter((id) => !quiet || d.messages[id].priority === 'urgent');
+  if (!ids.length) return;
+  lockAlert.times += 1;
+  lockAlert.lastAt = Date.now();
+  if (!d.settings.sound) return;
+  const urgent = ids.some((id) => d.messages[id].priority === 'urgent');
+  playSound({ kind: urgent && d.settings.speakUrgent !== false ? 'urgent' : 'beep', urgent });
+}
+
+/** 隱藏的音效視窗：鎖定畫面時也能播放聲音 */
+function playSound(payload) {
+  if (!soundWin || soundWin.isDestroyed()) {
+    soundWin = new BrowserWindow({
+      show: false, width: 200, height: 100, skipTaskbar: true,
+      webPreferences: { preload: PRELOAD, contextIsolation: true, sandbox: true, backgroundThrottling: false }
+    });
+    soundWin.loadFile(path.join(RENDERER, 'sound.html'));
+  }
+  const send = () => soundWin.webContents.send('sound', payload);
+  if (soundWin.webContents.isLoading()) soundWin.webContents.once('did-finish-load', send); else send();
+}
+
+function onLock() {
+  if (screenLocked) return;
+  screenLocked = true;
+  // 一般訊息的卡片若正在 30 秒倒數，先暫停，解鎖後重新開始倒數
+  clearTimeout(popupHideTimer);
+}
+
+function onUnlock() {
+  if (!screenLocked && !lockPending.size) return;
+  screenLocked = false;
+  lockAlert = { times: 0, lastAt: 0 };
+  if (soundWin && !soundWin.isDestroyed()) soundWin.webContents.send('sound', { kind: 'stop' });
+  lockPending.clear();
+  // 鎖定期間進來的訊息現在跳出（evaluate 會處理）；原本顯示中的卡片重新顯示並重新倒數
+  if (popupQueue.length && popupWin && !popupWin.isDestroyed() && popupWin.isVisible()) showPopup(false);
+  evaluate();
+}
+
+/* ───────────────────────── 工作列提醒 ───────────────────────── */
+
+let taskbarForced = false;   // 因為有未讀訊息才把視窗放到工作列
+let lastBadge = -1, lastFlashAt = 0, lastUnread = 0;
+const FLASH_EVERY_MS = 5 * 60000;
+let flashStopTimer = null;
+
+function updateTaskbar() {
+  if (!mainWin || mainWin.isDestroyed() || !auth || !store) return;
+  const n = auth.isSignedIn() ? store.unreadIds().length : 0;
+  if (n > 0) {
+    // 常駐右下角而視窗是隱藏的：在工作列放一個縮小的視窗按鈕
+    if (!mainWin.isVisible()) {
+      mainWin.minimize();
+      if (!mainWin.isVisible()) { mainWin.showInactive(); mainWin.minimize(); }
+      taskbarForced = true;
+    }
+    if (n !== lastBadge) {
+      mainWin.setOverlayIcon(badgeIcon(n), `未讀 ${n} 則`);
+      mainWin.setTitle(`（${n} 則未讀）校園訊息通知`);
+      lastBadge = n;
+    }
+    // 有新的未讀，或每 5 分鐘：讓工作列按鈕閃動幾秒
+    if (!mainWin.isFocused() && (n > lastUnread || Date.now() - lastFlashAt > FLASH_EVERY_MS)) flashTaskbar();
+  } else if (lastBadge !== 0) {
+    mainWin.setOverlayIcon(null, '');
+    mainWin.setTitle('校園訊息通知');
+    mainWin.flashFrame(false);
+    lastBadge = 0;
+    if (taskbarForced && trayEnabled() && mainWin.isMinimized()) mainWin.hide();
+    taskbarForced = false;
+  }
+  lastUnread = n;
+}
+
+function flashTaskbar() {
+  lastFlashAt = Date.now();
+  mainWin.flashFrame(true);
+  clearTimeout(flashStopTimer);
+  flashStopTimer = setTimeout(() => {
+    if (mainWin && !mainWin.isDestroyed()) mainWin.flashFrame(false);
+  }, 8000);
+}
+
+/** 工作列圖示右下角的紅色數字（用程式畫，不需要圖檔） */
+const DIGITS = {
+  0: ['111', '101', '101', '101', '111'], 1: ['010', '110', '010', '010', '111'], 2: ['111', '001', '111', '100', '111'],
+  3: ['111', '001', '111', '001', '111'], 4: ['101', '101', '111', '001', '001'], 5: ['111', '100', '111', '001', '111'],
+  6: ['111', '100', '111', '101', '111'], 7: ['111', '001', '010', '010', '010'], 8: ['111', '101', '111', '101', '111'],
+  9: ['111', '101', '111', '001', '111']
+};
+function badgeIcon(n) {
+  const S = 32;
+  const buf = Buffer.alloc(S * S * 4);
+  const px = (x, y, r, g, b) => {
+    if (x < 0 || y < 0 || x >= S || y >= S) return;
+    const i = (y * S + x) * 4;
+    buf[i] = b; buf[i + 1] = g; buf[i + 2] = r; buf[i + 3] = 255;  // BGRA
+  };
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const dx = x - 15.5, dy = y - 15.5, d = Math.sqrt(dx * dx + dy * dy);
+    if (d <= 15.5) d > 13.5 ? px(x, y, 255, 255, 255) : px(x, y, 211, 47, 47);
+  }
+  const text = String(Math.min(n, 99));
+  const sc = text.length === 1 ? 4 : 3;
+  const w = text.length * 3 * sc + (text.length - 1) * sc;
+  let x0 = Math.round((S - w) / 2);
+  const y0 = Math.round((S - 5 * sc) / 2);
+  for (const ch of text) {
+    DIGITS[ch].forEach((row, ry) => [...row].forEach((on, rx) => {
+      if (on === '1') for (let a = 0; a < sc; a++) for (let b = 0; b < sc; b++) px(x0 + rx * sc + a, y0 + ry * sc + b, 255, 255, 255);
+    }));
+    x0 += 4 * sc;
+  }
+  return nativeImage.createFromBitmap(buf, { width: S, height: S, scaleFactor: 2 });
 }
 
 /* ───────────────────────── 系統匣 ───────────────────────── */
@@ -309,7 +494,7 @@ function enqueuePopup(id) {
 
 function showPopup(withSound) {
   const d = store.data;
-  popupQueue = popupQueue.filter((id) => d.messages[id] && d.state[id] && !d.state[id].read && !d.state[id].deleted);
+  popupQueue = popupQueue.filter((id) => d.messages[id] && d.state[id] && !d.state[id].read && !d.state[id].deleted && !isExpired(d.messages[id]));
   if (!popupQueue.length) { hidePopup(); return; }
   if (!popupWin || popupWin.isDestroyed()) createPopup();
 
@@ -343,7 +528,7 @@ function showPopup(withSound) {
 
   // 一般訊息 30 秒後自動收起（仍為未讀，系統匣會顯示數量）；重要與即時通知要使用者自己關閉
   clearTimeout(popupHideTimer);
-  if (msg.priority === 'normal') popupHideTimer = setTimeout(() => { popupQueue = []; hidePopup(); }, 30000);
+  if (msg.priority === 'normal' && !isLocked()) popupHideTimer = setTimeout(() => { popupQueue = []; hidePopup(); }, 30000);
 }
 
 // 即時通知顯示期間，每 1.5 秒確認一次仍在最上層（避免被簡報放映、全螢幕影片等蓋住）
@@ -465,7 +650,8 @@ function registerIpc() {
       fileIds.push(up.file.id);
     }
     const res = await api.call('send', {
-      text: payload.text, targetType: payload.targetType, targets: payload.targets, priority: payload.priority, fileIds
+      text: payload.text, targetType: payload.targetType, targets: payload.targets, priority: payload.priority, fileIds,
+      expiresAt: Number(payload.expiresAt) || 0
     });
     tokens.forEach((t) => pickedFiles.delete(t));
     pollOnce(true);
@@ -595,6 +781,20 @@ function registerIpc() {
   handle('admin:updateUser', async (user) => { await api.call('adminUpdateUser', { user }); });
   handle('admin:messages', async () => (await api.call('adminMessages')).messages);
   handle('msg:mySent', async () => (await api.call('mySent')).messages);
+  handle('msg:ackStatus', async (id) => {
+    try { return await api.call('ackStatus', { id }); } catch (e) { throw backendTooOld(e); }
+  });
+  handle('msg:nudge', async (id) => {
+    try { await api.call('nudge', { id }); } catch (e) { throw backendTooOld(e); }
+  });
+  handle('msg:close', async (id) => {
+    try { await api.call('closeMsg', { id }); } catch (e) { throw backendTooOld(e, 'v0.12.0'); }
+    await pollOnce(true);
+  });
+  handle('admin:setSchedule', async (schedule) => {
+    try { await api.call('setSchedule', { schedule }); } catch (e) { throw backendTooOld(e, 'v0.12.0'); }
+    await pollOnce(true);
+  });
 
   // 非圖片附件：下載到暫存資料夾後，用電腦預設的程式直接開啟（PDF、Word…）
   handle('file:open', async (msgId, fileId) => {
@@ -632,6 +832,10 @@ function registerIpc() {
   handle('open:external', (url) => openExternal(url));
   handle('open:main', (tab) => openMain(tab));
   handle('popup:close', () => { popupQueue = []; hidePopup(); });
+}
+
+function backendTooOld(e, ver = 'v0.11.0') {
+  return /未知的操作/.test(e.message) ? new Error(`後台尚未更新到 ${ver}，請管理者先更新 Apps Script 並發佈新版本`) : e;
 }
 
 /* ───────────────────────── 附件 ───────────────────────── */
@@ -792,6 +996,9 @@ if (!app.requestSingleInstanceLock()) {
     if (auth.isSignedIn()) pollOnce(true);
     setInterval(evaluate, 10000);
     powerMonitor.on('resume', () => pollOnce(true));
+    powerMonitor.on('lock-screen', onLock);
+    powerMonitor.on('unlock-screen', onUnlock);
+    setInterval(checkLockState, 5000);
     screen.on('display-metrics-changed', () => updateFlasher());
   });
 

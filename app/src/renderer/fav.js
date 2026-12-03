@@ -1,6 +1,6 @@
 /* 常用訊息與常用名單（發送訊息頁右側）
    與 app.js 共用全域：$, $$, el, S, run, toast, directory, renderUserPick, updateTargetUi */
-/* global $, $$, el, S, run, toast, directory, renderUserPick, updateTargetUi */
+/* global $, $$, el, S, run, toast, directory, renderUserPick, updateTargetUi, isFindPerson, setExpiry */
 
 let dialogMode = null;  // { kind: 'tpl' | 'list', item }
 
@@ -73,6 +73,7 @@ function fillHistory() {
 }
 
 function applyTemplate(t) {
+  if (isFindPerson(t)) setExpiry('next');   // 找人廣播：預設「下一節課的上課前」
   const labels = placeholders(t.text);
   if (!labels.length) { putText(t.text); return; }
   fillTpl = t;

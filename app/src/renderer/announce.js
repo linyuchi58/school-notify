@@ -18,6 +18,7 @@ class Announcer {
   start(msg) {
     this.stop();
     this.msg = msg;
+    this.phrase = null;
     this.playIntro();
     let left = INTRO_SECONDS;
     this.set('intro', left);
@@ -28,10 +29,21 @@ class Announcer {
     this.timers.push(setTimeout(() => this.speak(), INTRO_SECONDS * 1000));
   }
 
+  /** 螢幕鎖定時用：先播引導音樂，再只說一句固定的話（不唸訊息內容，以免旁人聽到） */
+  startPhrase(text) {
+    this.stop();
+    this.msg = null;
+    this.phrase = text;
+    this.playIntro();
+    this.set('intro', INTRO_SECONDS);
+    this.timers.push(setTimeout(() => this.speak(), INTRO_SECONDS * 1000));
+  }
+
   /** 只朗讀（使用者按「朗讀訊息」再聽一次） */
   speakNow(msg) {
     this.stop();
     this.msg = msg;
+    this.phrase = null;
     this.speak();
   }
 
@@ -99,13 +111,17 @@ class Announcer {
     this.timers = [];
     if (this.ctx) { try { this.ctx.close(); } catch { /* 已關閉 */ } this.ctx = null; }
     const m = this.msg;
-    if (!m || typeof speechSynthesis === 'undefined') { this.set('idle'); return; }
-    const sender = m.senderName || '';
-    const ext = m.senderExt ? `，分機 ${String(m.senderExt).split('').join(' ')}` : '';
-    const body = String(m.text || '請查看附件')
-      .replace(/https?:\/\/\S+/g, '（網址）')
-      .replace(/[【】]/g, '');
-    const u = new SpeechSynthesisUtterance(`即時通知。${sender}${ext}。${body}`);
+    if ((!m && !this.phrase) || typeof speechSynthesis === 'undefined') { this.set('idle'); return; }
+    let words = this.phrase;
+    if (!words) {
+      const sender = m.senderName || '';
+      const ext = m.senderExt ? `，分機 ${String(m.senderExt).split('').join(' ')}` : '';
+      const body = String(m.text || '請查看附件')
+        .replace(/https?:\/\/\S+/g, '（網址）')
+        .replace(/[【】]/g, '');
+      words = `即時通知。${sender}${ext}。${body}`;
+    }
+    const u = new SpeechSynthesisUtterance(words);
     const voices = speechSynthesis.getVoices();
     u.voice = voices.find((v) => /zh[-_]TW/i.test(v.lang)) || voices.find((v) => /^zh/i.test(v.lang)) || null;
     u.lang = (u.voice && u.voice.lang) || 'zh-TW';

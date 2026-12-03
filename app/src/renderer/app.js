@@ -1,4 +1,4 @@
-/* global avatar, fullTime, dateGroup, extChip, fmtSize, el, linkify, fmtTime, PRIORITY, SNOOZE_STEPS, snoozeLabel, targetLabel, roleLabel, statusLabel */
+/* global avatar, fullTime, dateGroup, extChip, fmtSize, el, linkify, fmtTime, PRIORITY, SNOOZE_STEPS, snoozeLabel, targetLabel, roleLabel, statusLabel, nextClassStart, dismissalAt, fmtDeadline, isExpiredMsg */
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
 
@@ -100,25 +100,28 @@ function gotoTab(tab) {
 function messageCard(m, opts) {
   const s = m.state || {};
   const p = PRIORITY[m.priority] || PRIORITY.normal;
-  const unread = !s.read && !s.deleted;
+  const expired = isExpiredMsg(m);
+  const unread = !s.read && !s.deleted && !expired;
   const act = (label, title, onclick, cls) => el('button', { class: 'act' + (cls ? ' ' + cls : ''), title, onclick }, label);
 
   const left = [], right = [];
   if (opts.deleted) {
     left.push(act('↩ 還原', '移回收件匣', () => run(() => window.api.restoreMsg(m.id), '已還原'), 'strong'));
   } else {
-    if (unread) left.push(act('✓ 標為已讀', '標為已讀', () => run(() => window.api.markRead(m.id)), 'strong'));
+    if (!s.read) left.push(act('✓ 知道了', '標為已讀，並讓發送者知道你已看到', () => run(() => window.api.markRead(m.id)), 'strong'));
     if (m.text) left.push(act('📋 複製', '複製訊息文字', () => run(() => window.api.copyText(m.text), '已複製訊息文字')));
-    left.push(act('⏰ 延後提醒', '拖曳設定 10 分鐘～24 小時後再提醒', () => togglePanel(m.id, 'snooze')));
-    left.push(act('📅 指定時間', '選一個時間再提醒', () => togglePanel(m.id, 'at')));
-    if (s.remindAt) left.push(act('取消提醒', '取消已設定的提醒', () => run(() => window.api.remind(m.id, null), '已取消提醒')));
+    if (!expired) {
+      left.push(act('⏰ 延後提醒', '拖曳設定 10 分鐘～24 小時後再提醒', () => togglePanel(m.id, 'snooze')));
+      left.push(act('📅 指定時間', '選一個時間再提醒', () => togglePanel(m.id, 'at')));
+    }
+    if (s.remindAt && !expired) left.push(act('取消提醒', '取消已設定的提醒', () => run(() => window.api.remind(m.id, null), '已取消提醒')));
     right.push(act('🗑 刪除', '移到「已刪除」（可還原）', () => run(() => window.api.deleteMsg(m.id), '已移到「已刪除」')));
   }
   if (canForceDelete(m)) right.push(act('強制刪除', '所有人的電腦都直接刪除，無法還原', () => forceDelete(m), 'danger'));
 
   const files = m.files || [];
   return el('article', {
-    class: `msg ${p.cls}` + (unread ? ' unread' : ''),
+    class: `msg ${p.cls}` + (unread ? ' unread' : '') + (expired ? ' expired' : ''),
     onclick: (e) => { if (unread && !e.target.closest('button, a, input, .remind-panel')) window.api.markRead(m.id); }
   },
     avatar(m.senderName, m.senderEmail),
@@ -127,6 +130,7 @@ function messageCard(m, opts) {
         el('span', { class: 'msg-name' }, m.senderName || m.senderEmail),
         extChip(m.senderExt),
         m.priority !== 'normal' ? el('span', { class: 'prio-badge' }, `${p.icon} ${p.label}`) : null,
+        expireChip(m),
         el('span', { class: 'msg-sp' }),
         unread ? el('span', { class: 'unread-dot', title: '未讀' }) : null,
         el('time', { class: 'msg-time', title: fullTime(m.createdAt) }, fmtTime(m.createdAt))
@@ -147,11 +151,20 @@ function messageCard(m, opts) {
           el('span', { class: 'ft-meta' }, `${fmtSize(f.size)}・點一下開啟`)),
           el('button', { class: 'file-save', title: '另存到電腦', onclick: (e) => downloadFile(m, f, e.currentTarget) }, '⬇'));
       })) : null,
-      s.remindAt ? el('div', { class: 'remind-info' }, `⏰ 將於 ${fullTime(s.remindAt)} 再次提醒`) : null,
+      s.remindAt && !expired ? el('div', { class: 'remind-info' }, `⏰ 將於 ${fullTime(s.remindAt)} 再次提醒`) : null,
       el('div', { class: 'msg-actions' }, left, el('span', { class: 'msg-sp' }), right),
       openPanel && openPanel.id === m.id ? remindPanel(m) : null
     )
   );
+}
+
+/** 截止時間標籤：有效到／已過期／已處理 */
+function expireChip(m) {
+  if (m.forceDeleted) return null;
+  if (m.closedAt) return el('span', { class: 'exp-chip done', title: `${fullTime(m.closedAt)} 由 ${m.closedBy || '發送者'} 標示` }, '✔ 已處理，不用再通知');
+  if (!m.expiresAt) return null;
+  if (isExpiredMsg(m)) return el('span', { class: 'exp-chip over', title: '截止時間：' + fullTime(m.expiresAt) }, `⌛ 已過期（${fmtDeadline(m.expiresAt)} 截止）`);
+  return el('span', { class: 'exp-chip', title: '過了這個時間，還沒看到的人不會再跳出通知' }, `⏳ ${fmtDeadline(m.expiresAt)} 前有效`);
 }
 
 function fileIcon(name) {
@@ -312,13 +325,128 @@ function manageCard(m) {
         extChip(m.senderExt),
         m.priority !== 'normal' ? el('span', { class: 'prio-badge' }, `${p.icon} ${p.label}`) : null,
         m.forceDeleted ? el('span', { class: 'chip small danger' }, `已強制刪除（${m.forceDeletedBy}）`) : null,
+        expireChip(m),
         el('span', { class: 'msg-sp' }),
         el('time', { class: 'msg-time', title: fullTime(m.createdAt) }, fmtTime(m.createdAt))),
       el('div', { class: 'msg-to' }, '發給 ' + targetLabel(m).replace(/^群組：/, '')),
       m.text ? el('div', { class: 'msg-body' }, linkify(m.text)) : null,
       (m.files || []).length ? el('div', { class: 'msg-to' }, `📎 ${m.files.map((f) => f.name).join('、')}`) : null,
-      m.forceDeleted ? null : el('div', { class: 'msg-actions' }, el('span', { class: 'msg-sp' }),
-        el('button', { class: 'act danger', title: '所有人的電腦都直接刪除，無法還原', onclick: () => forceDelete(m) }, '強制刪除'))));
+      m.forceDeleted ? null : el('div', { class: 'msg-actions' },
+        ackButton(m),
+        isExpiredMsg(m) ? null : el('button', {
+          class: 'act strong',
+          title: '事情已經處理好：所有人的電腦停止提醒，訊息與名單保留',
+          onclick: () => closeMessage(m)
+        }, '✔ 已處理，不用再通知'),
+        el('span', { class: 'msg-sp' }),
+        el('button', { class: 'act danger', title: '所有人的電腦都直接刪除，無法還原', onclick: () => forceDelete(m) }, '強制刪除')),
+      m.forceDeleted ? null : el('div', { class: 'ack-panel', hidden: true })));
+}
+
+async function closeMessage(m) {
+  if (!confirm('這件事已經處理好了嗎？\n\n還沒看到的老師電腦將不再跳出這則通知；訊息會保留並標示「已處理」，名單也照樣看得到。')) return;
+  await run(() => window.api.closeMsg(m.id), '已標示為「已處理」，大家的電腦會停止提醒');
+  if (currentTab === 'admin') loadAdminMessages();
+  if (currentTab === 'sent') loadSent();
+}
+
+/** 把還沒按「知道了」的人設為發送對象，帶入原訊息，到發送頁確認後送出 */
+async function resendToPending(m, pending) {
+  gotoTab('compose');
+  await loadCompose();
+  const ta = $('#c-text');
+  if (ta.value.trim() && ta.value.trim() !== (m.text || '') && !confirm('發送頁已有輸入的內容，要用原訊息取代嗎？')) return;
+  ta.value = m.text || '';
+  $('input[name="c-target"][value="users"]').checked = true;
+  updateTargetUi();
+  $('#c-user-search').value = '';
+  renderUserPick();
+  const want = new Set(pending.map((u) => u.email));
+  const boxes = $$('#c-users input');
+  boxes.forEach((b) => { b.checked = want.has(b.value); });
+  const missing = pending.filter((u) => !boxes.some((b) => b.value === u.email)).length;
+  const pri = $('#c-priority');
+  if ([...pri.options].some((o) => o.value === m.priority && !o.hidden)) pri.value = m.priority;
+  setExpiry(m.priority === 'urgent' ? 'next' : 'none');
+  toast(`已選好還沒按的 ${pending.length - missing} 位老師` + ((m.files || []).length ? '；原訊息的附件需要重新選擇' : '') +
+    '，請確認「通知有效到」後按「送出」', !!missing);
+  ta.focus();
+}
+
+/* ───────────────────────── 已按「知道了」名單 ───────────────────────── */
+
+function ackButton(m) {
+  const a = m.ack;
+  const label = a ? `✔ 已知道 ${a.acked}／${a.total}` : '✔ 誰按了「知道了」';
+  const done = a && a.total > 0 && a.acked >= a.total;
+  return el('button', {
+    class: 'act ack-btn' + (done ? ' all' : ''),
+    title: '查看誰已按「知道了」、誰還沒按',
+    onclick: (e) => toggleAck(m, e.currentTarget.closest('.msg').querySelector('.ack-panel'))
+  }, label);
+}
+
+async function toggleAck(m, panel) {
+  if (!panel.hidden) { panel.hidden = true; return; }
+  panel.hidden = false;
+  await loadAck(m, panel);
+}
+
+async function loadAck(m, panel) {
+  panel.replaceChildren(el('div', { class: 'muted small' }, '載入中…'));
+  let r;
+  try {
+    r = await window.api.ackStatus(m.id);
+  } catch (e) {
+    panel.replaceChildren(el('div', { class: 'muted small' }, '⚠ ' + e.message));
+    return;
+  }
+  const hhmm = (ms) => {
+    const d = new Date(ms);
+    const p2 = (n) => String(n).padStart(2, '0');
+    return `${d.getMonth() + 1}/${d.getDate()} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  };
+  const col = (title, cls, items, render) => el('div', { class: 'ack-col ' + cls },
+    el('div', { class: 'ack-head' }, `${title}（${items.length}）`),
+    items.length ? el('ul', {}, ...items.map(render)) : el('div', { class: 'muted small' }, '（無）'));
+  const over = isExpiredMsg(m);
+  const resendBtn = r.pending.length ? el('button', {
+    class: 'btn small',
+    title: '到發送頁，接收對象自動勾選還沒按的人，並帶入原訊息',
+    onclick: () => resendToPending(m, r.pending)
+  }, `📨 改發給還沒按的 ${r.pending.length} 人`) : null;
+  const nudgeBtn = r.pending.length ? el('button', {
+    class: 'btn small primary',
+    title: over ? '原訊息已過期或已處理：會帶你到發送頁，對還沒按的人發一則新的' : '還沒按的人電腦會再跳出一次通知（至少間隔 5 分鐘）',
+    onclick: async (e) => {
+      if (over) {
+        toast('原訊息已過期或已處理，已幫你建立一則新訊息給還沒按的人');
+        resendToPending(m, r.pending);
+        return;
+      }
+      if (!confirm(`要再提醒這 ${r.pending.length} 位還沒按「知道了」的老師嗎？\n他們的電腦會再跳出一次這則通知。`)) return;
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        await window.api.nudge(m.id);
+        toast(`已再提醒 ${r.pending.length} 位老師`);
+        btn.textContent = '✔ 已再提醒';
+      } catch (err) {
+        toast(err.message, true);
+        btn.disabled = false;
+      }
+    }
+  }, `🔔 再提醒還沒按的 ${r.pending.length} 人`) : null;
+  panel.replaceChildren(
+    el('div', { class: 'ack-cols' },
+      col('✔ 已按「知道了」', 'ok', r.acked, (u) => el('li', { title: u.email }, u.name, el('span', { class: 'muted small' }, ' ' + hhmm(u.time)))),
+      col('⏳ 還沒按', 'wait', r.pending, (u) => el('li', { title: u.email }, u.name))),
+    el('div', { class: 'row gap ack-foot' },
+      el('span', { class: 'muted small' }, r.nudgedAt ? `上次再提醒：${hhmm(r.nudgedAt)}` : '名單只包含已安裝並登入過校園飛鴿的老師'),
+      el('span', { class: 'msg-sp' }),
+      el('button', { class: 'btn small', onclick: () => loadAck(m, panel) }, '⟳ 重新整理'),
+      resendBtn,
+      nudgeBtn));
 }
 
 let inboxFilter = 'all';   // all | unread | important
@@ -327,7 +455,7 @@ function renderInbox() {
   if (!S || !S.inbox) return;
   // 正在拖曳滑桿或選時間時不要重繪，避免中斷操作
   if (openPanel && document.activeElement && document.activeElement.closest('.remind-panel')) return;
-  const isUnread = (m) => !(m.state && m.state.read);
+  const isUnread = (m) => !(m.state && m.state.read) && !isExpiredMsg(m);
   const counts = {
     all: S.inbox.length,
     unread: S.inbox.filter(isUnread).length,
@@ -375,6 +503,7 @@ async function loadCompose() {
   renderAttachments();
   renderFav();
   renderExtHint();
+  renderExpiry();
 }
 
 function renderExtHint() {
@@ -447,22 +576,115 @@ async function sendMessage() {
   const who = targetType === 'all' ? '全體' : targetType === 'groups' ? targets.join('、') : `${targets.length} 位指定人員`;
   if (priority === 'urgent' && !confirm(`確定以「即時通知」發送給 ${who}？\n即時通知會在所有對象電腦的螢幕最上層立即跳出（上課靜音時段也會跳出），請只用在需要幾分鐘內處理的事情。`)) return;
 
+  let expiresAt = 0;
+  try { expiresAt = computeExpiry(); } catch (e) { return toast(e.message, true); }
+
   const btn = $('#btn-send');
   btn.disabled = true;
   $('#c-status').textContent = attachments.length ? `上傳 ${attachments.length} 個附件並傳送中，請稍候…` : '傳送中…';
   try {
     const fileTokens = attachments.map((f) => f.token);
-    await run(() => window.api.send({ text, targetType, targets, priority, fileTokens }), `已發送給 ${who}`);
+    await run(() => window.api.send({ text, targetType, targets, priority, fileTokens, expiresAt }),
+      `已發送給 ${who}` + (expiresAt ? `（${fmtDeadline(expiresAt)} 截止）` : ''));
     attachments = [];
     renderAttachments();
     $('#c-text').value = '';
     $('#c-priority').value = 'normal';
+    setExpiry('none');
     $('#c-status').textContent = '';
   } catch {
     $('#c-status').textContent = '傳送失敗，請再試一次';
   } finally {
     btn.disabled = false;
   }
+}
+
+/* ───────────────────────── 通知有效到（截止時間） ───────────────────────── */
+
+const EXPIRE_OPTS = [
+  { key: 'none', label: '不限' },
+  { key: 'next', label: '下一節課的上課前' },
+  { key: 'm10', label: '10 分鐘', min: 10 },
+  { key: 'm15', label: '15 分鐘', min: 15 },
+  { key: 'm20', label: '20 分鐘', min: 20 },
+  { key: 'm30', label: '30 分鐘', min: 30 },
+  { key: 'h1', label: '1 小時', min: 60 },
+  { key: 'h2', label: '2 小時', min: 120 },
+  { key: 'dismiss', label: '今天放學前' },
+  { key: 'custom', label: '自訂…' }
+];
+let expiryMode = 'none';
+let customAt = null;   // 自訂的截止時間（拖曳滑桿時決定）
+
+const schoolSchedule = () => (S && S.serverConfig && S.serverConfig.schedule) || null;
+
+/** 依選項算出截止時間；不限回傳 0 */
+function expiryTime(key, now = Date.now()) {
+  const o = EXPIRE_OPTS.find((x) => x.key === key);
+  if (!o || key === 'none') return 0;
+  if (o.min) return now + o.min * 60000;
+  if (key === 'next') return nextClassStart(schoolSchedule(), now);
+  if (key === 'dismiss') return dismissalAt(schoolSchedule(), now);
+  if (key === 'custom') return customAt;
+  return 0;
+}
+
+function computeExpiry() {
+  if (expiryMode === 'none') return 0;
+  const t = expiryTime(expiryMode);
+  if (!t) throw new Error(expiryMode === 'next' ? '找不到下一節課的時間，請管理者到「管理 → 上課時間」設定' : '今天已經過了放學時間，請改選其他截止時間');
+  if (t <= Date.now()) throw new Error('截止時間已經過了，請重新選擇');
+  return t;
+}
+
+function setExpiry(key) {
+  if (key === 'next' && !expiryTime('next')) key = 'none';
+  expiryMode = key;
+  if (key === 'custom') customAt = customFromRange();
+  renderExpiry();
+}
+
+function customFromRange() {
+  const t = Date.now() + Number($('#c-expire-range').value) * 5 * 60000;
+  return Math.ceil(t / 60000) * 60000;
+}
+
+function renderExpiry() {
+  const now = Date.now();
+  $('#c-expire').replaceChildren(...EXPIRE_OPTS.map((o) => {
+    const t = o.key === 'custom' || o.key === 'none' ? null : expiryTime(o.key, now);
+    const unavailable = (o.key === 'next' || o.key === 'dismiss') && !t;
+    const hm = t ? fmtDeadline(t, now).replace(/^今天 /, '') : '';
+    return el('button', {
+      type: 'button',
+      class: 'exp-btn' + (o.key === 'next' ? ' next' : '') + (o.key === 'none' ? ' none' : '') + (expiryMode === o.key ? ' on' : ''),
+      disabled: unavailable,
+      title: unavailable ? (o.key === 'next' ? '找不到下一節課（請管理者設定上課時間）' : '今天已過放學時間') : (t ? '截止時間：' + fmtDeadline(t, now) : ''),
+      onclick: () => setExpiry(o.key)
+    }, o.label, (o.key === 'next' || o.key === 'dismiss') && hm ? el('small', {}, `（${hm}）`) : null);
+  }));
+  $('#c-expire-custom').hidden = expiryMode !== 'custom';
+  if (expiryMode === 'custom' && customAt) $('#c-expire-custom-label').textContent = '截止時間：' + fmtDeadline(customAt, now);
+  let summary = '不限：一直有效，直到收件人按「知道了」';
+  if (expiryMode !== 'none') {
+    const t = expiryTime(expiryMode, now);
+    summary = t ? `⏳ 截止時間：${fmtDeadline(t, now)}。過了這個時間，還沒看到的人不會再跳出通知` : '⚠ 這個選項目前無法使用，請改選其他截止時間';
+  }
+  $('#c-expire-summary').textContent = summary;
+}
+
+$('#c-expire-range').addEventListener('input', () => { customAt = customFromRange(); renderExpiry(); });
+$('#c-priority').addEventListener('change', () => {
+  // 即時通知預設「下一節課的上課前」
+  if ($('#c-priority').value === 'urgent' && expiryMode === 'none') setExpiry('next');
+});
+// 發送頁開著時，每 30 秒更新按鈕上的時間
+setInterval(() => { if (currentTab === 'compose') renderExpiry(); }, 30000);
+
+/** 找人廣播類的常用訊息（例如「請【姓名】老師到【處室】」）：套用時自動設為「下一節課的上課前」 */
+const FIND_PERSON_IDS = new Set(['builtin-1', 'builtin-2', 'builtin-3', 'builtin-4', 'builtin-16', 'builtin-17']);
+function isFindPerson(t) {
+  return FIND_PERSON_IDS.has(t.id) || (/^請【/.test(t.text) && /到|回電/.test(t.text));
 }
 
 /* ───────────────────────── 設定 ───────────────────────── */
@@ -525,7 +747,47 @@ async function saveSettings() {
 
 function loadAdmin() {
   const sub = $('.subtab.active').dataset.sub;
-  if (sub === 'users') loadAdminUsers(); else loadAdminMessages();
+  if (sub === 'users') loadAdminUsers();
+  else if (sub === 'schedule') renderSchedule();
+  else loadAdminMessages();
+}
+
+/* 全校上課時間（管理者） */
+const WEEKDAYS = [1, 2, 3, 4, 5];
+function scheduleRow(r) {
+  const row = el('div', { class: 'quiet-row' },
+    el('span', { class: 'sch-no' }),
+    el('div', { class: 'days' }, WEEKDAYS.map((i) =>
+      el('label', { class: 'day' }, el('input', { type: 'checkbox', value: i, checked: (r.days || []).includes(i) }), el('span', {}, DAY_NAMES[i])))),
+    el('input', { type: 'time', class: 'q-start', value: r.start || '08:00' }),
+    el('span', {}, '～'),
+    el('input', { type: 'time', class: 'q-end', value: r.end || '08:40' }),
+    el('button', { class: 'btn small ghost', title: '移除這一節', onclick: () => { row.remove(); numberRows(); } }, '✕'));
+  return row;
+}
+function numberRows() {
+  $$('#sch-list .quiet-row').forEach((r, i) => { r.querySelector('.sch-no').textContent = `第 ${i + 1} 節`; });
+}
+function renderSchedule() {
+  const sch = schoolSchedule() || { periods: [], dismissal: {} };
+  $('#sch-default').hidden = !sch.isDefault;
+  $('#sch-list').replaceChildren(...sch.periods.map(scheduleRow));
+  numberRows();
+  $('#sch-dismissal').replaceChildren(...WEEKDAYS.map((d) => el('label', { class: 'row gap' },
+    `週${DAY_NAMES[d]}`, el('input', { type: 'time', class: 'sch-dis', 'data-day': d, value: (sch.dismissal || {})[d] || '' }))));
+  $('#sch-status').textContent = '';
+}
+async function saveSchedule() {
+  const periods = $$('#sch-list .quiet-row').map((row) => ({
+    days: Array.from(row.querySelectorAll('.days input:checked')).map((i) => Number(i.value)),
+    start: row.querySelector('.q-start').value,
+    end: row.querySelector('.q-end').value
+  }));
+  if (periods.some((p) => !p.days.length || !p.start || !p.end || p.start >= p.end)) return toast('每一節都要勾選星期，且下課時間要晚於上課時間', true);
+  const dismissal = {};
+  $$('#sch-dismissal .sch-dis').forEach((i) => { if (i.value) dismissal[i.dataset.day] = i.value; });
+  await run(() => window.api.setSchedule({ periods, dismissal }), '上課時間已儲存，全校會自動套用');
+  renderSchedule();
 }
 
 async function loadAdminUsers() {
@@ -632,6 +894,20 @@ $('#btn-add-quiet').addEventListener('click', () => {
   settingsDirty = true;
 });
 $('#btn-save-settings').addEventListener('click', saveSettings);
+$('#btn-sch-add').addEventListener('click', () => {
+  const rows = $$('#sch-list .quiet-row');
+  const last = rows.length ? rows[rows.length - 1].querySelector('.q-end').value : '08:00';
+  $('#sch-list').append(scheduleRow({ days: [1, 2, 3, 4, 5], start: last, end: last }));
+  numberRows();
+});
+$('#btn-sch-save').addEventListener('click', saveSchedule);
+$('#btn-quiet-from-school').addEventListener('click', () => {
+  const sch = schoolSchedule();
+  if (!sch || !sch.periods.length) return toast('學校還沒有設定上課時間', true);
+  if (!confirm('要把我的靜音時段改成學校的上課時間嗎？（按「儲存設定」後才會生效）')) return;
+  $('#quiet-list').replaceChildren(...sch.periods.map(quietRow));
+  settingsDirty = true;
+});
 ['#s-sound', '#s-speak', '#s-autostart', '#s-tray', '#s-close'].forEach((q) => $(q).addEventListener('change', () => { settingsDirty = true; }));
 $('#s-ext').addEventListener('input', () => { settingsDirty = true; });
 $('#btn-sent-refresh').addEventListener('click', loadSent);
@@ -650,6 +926,7 @@ $$('.subtab').forEach((b) => b.addEventListener('click', () => {
   $$('.subtab').forEach((x) => x.classList.toggle('active', x === b));
   $('#admin-users').hidden = b.dataset.sub !== 'users';
   $('#admin-messages').hidden = b.dataset.sub !== 'messages';
+  $('#admin-schedule').hidden = b.dataset.sub !== 'schedule';
   loadAdmin();
 }));
 $('#btn-admin-reload').addEventListener('click', loadAdmin);

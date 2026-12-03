@@ -1,4 +1,4 @@
-/* global Announcer, el, avatar, extChip, linkify, fmtTime, fullTime, targetLabel, PRIORITY, SNOOZE_STEPS, snoozeLabel, beep */
+/* global Announcer, el, avatar, extChip, linkify, fmtTime, fullTime, targetLabel, PRIORITY, SNOOZE_STEPS, snoozeLabel, beep, fmtDeadline */
 const $ = (s) => document.querySelector(s);
 let current = null;
 const announced = new Set();   // 已播報過的即時通知，避免重複播放
@@ -44,7 +44,8 @@ window.api.onPopup(({ msg, more, sound, announce }) => {
   $('#avatar').replaceChildren(avatar(msg.senderName, msg.senderEmail, true));
   $('#sender').textContent = msg.senderName || msg.senderEmail;
   $('#ext').replaceChildren(extChip(msg.senderExt, true) || '');
-  $('#sub').textContent = `${fmtTime(msg.createdAt)}・發給 ${targetLabel(msg).replace(/^群組：/, '')}`;
+  $('#sub').textContent = `${fmtTime(msg.createdAt)}・發給 ${targetLabel(msg).replace(/^群組：/, '')}` +
+    (msg.expiresAt ? `・⏳ ${fmtDeadline(msg.expiresAt)} 截止` : '');
   $('#sub').title = fullTime(msg.createdAt);
 
   $('#text').replaceChildren(linkify(msg.text || '（只有附件）'));

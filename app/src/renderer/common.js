@@ -1,5 +1,5 @@
 // 主視窗與通知卡片共用的小工具
-/* exported avatar, fullTime, dateGroup, extChip, fmtSize, el, linkify, fmtTime, PRIORITY, SNOOZE_STEPS, snoozeLabel, targetLabel, beep, roleLabel, statusLabel */
+/* exported avatar, fullTime, dateGroup, extChip, fmtSize, el, linkify, fmtTime, PRIORITY, SNOOZE_STEPS, snoozeLabel, targetLabel, beep, roleLabel, statusLabel, nextClassStart, dismissalAt, fmtDeadline, isExpiredMsg, atTime */
 
 const PRIORITY = {
   normal: { label: '一般', cls: 'p-normal', title: '校園公告', icon: '📢' },
@@ -134,4 +134,52 @@ function beep(urgent) {
     });
     setTimeout(() => ctx.close(), 1500);
   } catch { /* 沒有音效裝置 */ }
+}
+
+/* ───────── 截止時間（通知有效到） ───────── */
+
+/** 某一天的 hh:mm 轉成時間 */
+function atTime(base, hm) {
+  const [h, m] = String(hm).split(':').map(Number);
+  const d = new Date(base);
+  d.setHours(h, m, 0, 0);
+  return d.getTime();
+}
+
+/** 下一節課的上課時間（依管理者設定的全校課表；週末會找到下週一） */
+function nextClassStart(schedule, now = Date.now()) {
+  const periods = (schedule && schedule.periods) || [];
+  for (let i = 0; i < 8; i++) {
+    const day = new Date(now + i * 86400000);
+    const starts = periods.filter((p) => (p.days || []).includes(day.getDay()))
+      .map((p) => atTime(day, p.start)).filter((t) => t > now + 60000).sort((a, b) => a - b);
+    if (starts.length) return starts[0];
+  }
+  return null;
+}
+
+/** 今天的放學時間（已經過了或今天沒上課就是 null） */
+function dismissalAt(schedule, now = Date.now()) {
+  const day = new Date(now).getDay();
+  const hm = schedule && schedule.dismissal && schedule.dismissal[day];
+  if (!hm) return null;
+  const t = atTime(now, hm);
+  return t > now + 60000 ? t : null;
+}
+
+/** 截止時間顯示：今天 10:30／明天（五）08:40／12/8（一）08:40 */
+function fmtDeadline(ms, now = Date.now()) {
+  const d = new Date(ms);
+  const p2 = (n) => String(n).padStart(2, '0');
+  const hm = `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
+  const diff = Math.floor((ms - day0.getTime()) / 86400000);
+  if (diff === 0) return `今天 ${hm}`;
+  if (diff === 1) return `明天（${WEEK[d.getDay()]}）${hm}`;
+  return `${d.getMonth() + 1}/${d.getDate()}（${WEEK[d.getDay()]}）${hm}`;
+}
+
+/** 已過期或發送者已標示「已處理」 */
+function isExpiredMsg(m, now = Date.now()) {
+  return !!(m && (m.closedAt || (m.expiresAt && now >= m.expiresAt)));
 }

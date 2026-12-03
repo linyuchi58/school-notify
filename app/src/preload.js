@@ -42,6 +42,10 @@ contextBridge.exposeInMainWorld('api', {
   adminUpdateUser: (u) => call('admin:updateUser', u),
   adminMessages: () => call('admin:messages'),
   mySent: () => call('msg:mySent'),
+  ackStatus: (id) => call('msg:ackStatus', id),
+  nudge: (id) => call('msg:nudge', id),
+  closeMsg: (id) => call('msg:close', id),
+  setSchedule: (schedule) => call('admin:setSchedule', schedule),
   openFile: (msgId, fileId) => call('file:open', msgId, fileId),
   forceDelete: (id) => call('admin:forceDelete', id),
   saveSettings: (s) => call('settings:save', s),
@@ -52,6 +56,7 @@ contextBridge.exposeInMainWorld('api', {
   onGoto: listen('goto'),
   onPopup: listen('popup'),
   onFlasher: listen('flasher'),
+  onSound: listen('sound'),
   onViewer: listen('viewer'),
   onUpdate: listen('update')
 });
