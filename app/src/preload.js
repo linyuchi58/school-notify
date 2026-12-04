@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('api', {
   getState: () => call('state:get'),
   signIn: () => call('auth:signIn'),
   signOut: () => call('auth:signOut'),
+  cancelSignIn: () => call('auth:cancel'),
+  reopenSignIn: () => call('auth:reopen'),
   pollNow: () => call('poll:now'),
   markRead: (id) => call('msg:read', id),
   markAllRead: () => call('msg:readAll'),

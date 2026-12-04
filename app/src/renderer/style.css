@@ -71,6 +71,9 @@ hr { border: none; border-top: 1px solid var(--line); margin: 20px 0; }
 .sidebar-foot { margin-top: auto; padding: 10px; border-top: 1px solid rgba(255,255,255,.12); }
 .sidebar-foot .muted { color: #9fb0c4; }
 .me-name { font-weight: 600; color: #fff; }
+.login-wait { margin-top: 14px; padding: 12px 14px; border: 1px solid #f0c36d; background: #fffbea; border-radius: 8px; text-align: left; font-size: 14px; line-height: 1.6; }
+.login-wait p { margin: 0 0 8px; }
+.login-wait .row { margin-top: 6px; }
 #conn { margin-top: 6px; word-break: break-all; }
 .quit-link { display: block; margin-top: 8px; background: none; border: none; padding: 0; color: #6f8197; font-size: 11.5px; cursor: pointer; font-family: inherit; }
 .quit-link:hover { color: #ff9b9b; text-decoration: underline; }

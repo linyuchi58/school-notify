@@ -26,6 +26,14 @@
       <p class="muted">使用學校或個人 Google 帳號登入。<br>第一次登入後，需等待管理者核准。</p>
       <button id="btn-signin" class="btn primary big">使用 Google 帳號登入</button>
       <p id="login-msg" class="muted small"></p>
+      <div id="login-wait" class="login-wait" hidden>
+        <p>請到<b>瀏覽器</b>選擇學校核准的 Google 帳號並完成登入，完成後會自動回到這裡。</p>
+        <p class="small">選錯帳號、不小心關掉瀏覽器，或瀏覽器顯示錯誤？<br>按「取消，重新登入」，再按一次藍色按鈕；在 Google 頁面可以按「<b>使用其他帳戶</b>」換帳號。</p>
+        <div class="row gap center">
+          <button id="btn-signin-cancel" class="btn">✕ 取消，重新登入</button>
+          <button id="btn-signin-reopen" class="btn ghost">↻ 重新開啟登入頁</button>
+        </div>
+      </div>
     </div>
   </section>
 

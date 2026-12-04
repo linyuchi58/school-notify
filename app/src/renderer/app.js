@@ -907,14 +907,18 @@ $('#btn-signin').addEventListener('click', async () => {
   const btn = $('#btn-signin');
   btn.disabled = true;
   $('#login-msg').textContent = '已開啟瀏覽器，請在瀏覽器中完成 Google 登入…';
+  $('#login-wait').hidden = false;
   try {
     render(await window.api.signIn());
   } catch (e) {
-    $('#login-msg').textContent = e.message;
+    $('#login-msg').textContent = /已取消/.test(e.message) ? '已取消。可以再按一次「使用 Google 帳號登入」。' : e.message;
   } finally {
     btn.disabled = false;
+    $('#login-wait').hidden = true;
   }
 });
+$('#btn-signin-cancel').addEventListener('click', () => window.api.cancelSignIn().catch(() => {}));
+$('#btn-signin-reopen').addEventListener('click', () => window.api.reopenSignIn().catch(() => {}));
 
 $('#btn-pending-refresh').addEventListener('click', () => run(() => window.api.pollNow()));
 $('#btn-pending-signout').addEventListener('click', () => run(() => window.api.signOut()));

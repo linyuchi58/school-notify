@@ -702,6 +702,9 @@ function registerIpc() {
     return snapshot();
   });
 
+  handle('auth:cancel', () => auth.cancelSignIn());
+  handle('auth:reopen', () => auth.reopenSignIn());
+
   handle('auth:signOut', () => {
     auth.signOut();
     clearTimeout(pollTimer);
