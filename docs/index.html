@@ -264,11 +264,12 @@
         document.getElementById('meta').innerHTML = '最新版 v' + ver + '・' + (d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate()) +
           ' 發佈・' + Math.round(exe.size / 1048576) + ' MB　<a href="' + r.html_url + '">看這次更新了什麼</a>';
       }
+      // 先用上次查到的版本顯示（畫面不會空著），但每次都再向 GitHub 查一次最新版並更新
       try {
         var c = JSON.parse(localStorage.getItem(KEY) || 'null');
-        if (c && Date.now() - c.t < 3600000) { apply(c.r); return; }
+        if (c && c.r) apply(c.r);
       } catch (e) {}
-      fetch(API).then(function (res) { return res.ok ? res.json() : null; }).then(function (r) {
+      fetch(API, { cache: 'no-store' }).then(function (res) { return res.ok ? res.json() : null; }).then(function (r) {
         if (!r) return;
         apply(r);
         try { localStorage.setItem(KEY, JSON.stringify({ t: Date.now(), r: { tag_name: r.tag_name, published_at: r.published_at, html_url: r.html_url, assets: r.assets.map(function (a) { return { name: a.name, size: a.size, browser_download_url: a.browser_download_url }; }) } })); } catch (e) {}

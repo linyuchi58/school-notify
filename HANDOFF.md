@@ -1,6 +1,6 @@
 # 交接狀態
 
-最後更新：2026-12-04　目前版本：v0.15.5。v0.15.2 已發佈到 GitHub Releases；v0.15.3 已 commit／tag 但安裝檔與 Release 沒做出來（原因不明）；v0.15.4 發佈時 git push 被誤判失敗（沒有 Release）；v0.15.5 待發佈。⚠ v0.15.2 修正「黃色大畫面蓋住整個螢幕」，請盡快發佈。v0.10.0 已有 tag 與安裝檔，請到 GitHub Releases 確認是否已發佈
+最後更新：2026-12-04　目前版本：v0.15.7（v0.15.6、v0.15.7 尚未發佈）。✔ v0.15.5 已於 2026-12-04 14:49 發佈到 GitHub Releases。v0.15.2 已發佈到 GitHub Releases；v0.15.3 已 commit／tag 但安裝檔與 Release 沒做出來（原因不明）；v0.15.4 發佈時 git push 被誤判失敗（沒有 Release）；v0.15.5 待發佈。⚠ v0.15.2 修正「黃色大畫面蓋住整個螢幕」，請盡快發佈。v0.10.0 已有 tag 與安裝檔，請到 GitHub Releases 確認是否已發佈
 
 ## 專案概要
 「校園飛鴿」= 校園訊息通知桌面程式（Electron），後台是 Google Apps Script 搭配 Google 試算表。
@@ -26,6 +26,8 @@
 - v0.7.0 新版本檢查與更新提醒視窗（後台 Config 或 GitHub Releases；引導先從系統匣結束程式再安裝）
 - v0.7.1 「發佈新版.cmd」一鍵發佈到 GitHub Releases（publish.ps1）
 - v0.7.2 中文下載頁 docs/index.html（GitHub Pages：https://linyuchi58.github.io/school-notify/）
+- v0.15.7 修正有未讀時每 10 秒出現視窗縮小動畫（updateTaskbar 排除已縮小的視窗）
+- v0.15.6 下載頁每次都向 GitHub 查最新版（原本記住 1 小時）
 - v0.15.5 改由 publish.ps1 的 Start-Transcript 記錄 publish-log.txt（v0.15.4 的 Tee-Object 寫法會讓 git push 被當成錯誤）
 - v0.15.4 發佈新版.cmd 會把過程存到 publish-log.txt（有問題，已在 v0.15.5 改掉）
 - v0.15.3 登入等待中可「取消，重新登入」與「重新開啟登入頁」（auth.js 的 pending／cancelSignIn／reopenSignIn）
@@ -50,7 +52,8 @@
 - [ ] 實際測試 v0.15.0 安裝檔：舊版開著（縮在右下角）時直接雙擊新安裝檔，確認會自動關閉並裝好；打包若出現 installer.nsh 相關錯誤，把錯誤訊息給 Claude
 - [ ] 盡快發佈 v0.15.2（黃色大畫面問題）；確認原因：何時發生（上課時段、螢幕休眠醒來後？）、哪幾台電腦、Windows 縮放比例
 - [ ] 實際測試 v0.15.3：登出後按登入，關掉瀏覽器分頁 → 按「取消，重新登入」→ 再登入成功
-- [ ] 發佈 v0.15.5（雙擊「發佈新版.cmd」）；失敗時讀 publish-log.txt
+- [x] v0.15.5 已發佈
+- [ ] 發佈 v0.15.7（雙擊「發佈新版.cmd」，會一起上傳 v0.15.6 的下載頁修改）
 - [x] v0.15.2 已發佈（含黃色大畫面修正）：測試後雙擊「發佈新版.cmd」（下載頁的智慧型應用程式控制說明也要 push 後才會出現在網頁上）
 - [ ] 實際測試 v0.14.0：發送頁「指定人員」名單排列與勾選、「立即更新名單」；常用詞點選、選取【】後點詞取代、新增／整頁編輯／刪除頁籤、還原內建詞
 - [ ] 實際測試 v0.13.0：後台執行 setup 後，到試算表 Messages 確認只剩 3 天內的訊息；AuditLog 會有一筆 cleanupMessages 紀錄

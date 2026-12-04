@@ -287,7 +287,8 @@ function updateTaskbar() {
   const n = auth.isSignedIn() ? store.unreadIds().length : 0;
   if (n > 0) {
     // 常駐右下角而視窗是隱藏的：在工作列放一個縮小的視窗按鈕
-    if (!mainWin.isVisible()) {
+    // 注意：Windows 上「已縮小」的視窗 isVisible() 也是 false，一定要排除，否則每 10 秒會再縮小一次（出現縮小動畫干擾）
+    if (!mainWin.isVisible() && !mainWin.isMinimized()) {
       mainWin.minimize();
       if (!mainWin.isVisible()) { mainWin.showInactive(); mainWin.minimize(); }
       taskbarForced = true;
