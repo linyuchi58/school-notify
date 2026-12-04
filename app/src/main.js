@@ -5,7 +5,7 @@ const fs = require('fs');
 const { Auth, AuthError } = require('./auth');
 const { Api } = require('./api');
 const { Store, isQuiet, isExpired } = require('./store');
-const { builtinTemplates } = require('./templates');
+const { builtinTemplates, builtinWordTabs } = require('./templates');
 const { Updater } = require('./updater');
 
 const ASSETS = path.join(__dirname, '..', 'assets');
@@ -20,6 +20,28 @@ let popupQueue = [];
 let popupHideTimer = null;
 let quitting = false;
 let updater = null, updateWin = null;
+
+/* 全校名單（指定人員用）：背景每 30 分鐘更新一次，存在本機，打開發送頁時不用等 */
+const DIR_REFRESH_MS = 30 * 60000;
+let dirRefreshing = null;
+const canReadDirectory = () => !!(auth && auth.isSignedIn() && store && store.data.user &&
+  store.data.user.status === 'active' && ['admin', 'poster'].includes(store.data.user.role));
+function refreshDirectory() {
+  if (dirRefreshing) return dirRefreshing;
+  dirRefreshing = (async () => {
+    const users = (await api.call('directory')).users || [];
+    store.data.directory = { at: Date.now(), users };
+    store.save();
+    if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('directory', { users, at: store.data.directory.at });
+    return users;
+  })().finally(() => { dirRefreshing = null; });
+  return dirRefreshing;
+}
+function directoryTick() {
+  if (!canReadDirectory()) return;
+  const d = store.data.directory;
+  if (!d || Date.now() - d.at > DIR_REFRESH_MS) refreshDirectory().catch(() => { /* 沒網路就下次再試 */ });
+}
 const pickedFiles = new Map(); // 選好但尚未送出的附件：token → { path, name, size }
 
 /* ───────────────────────── 設定檔 ───────────────────────── */
@@ -63,6 +85,7 @@ function snapshot() {
     expired: store.expiredIds(),   // 已過期的訊息（到期時讓畫面重繪成灰色）
     templates: d.templates,
     lists: d.lists,
+    wordTabs: d.wordTabs,
     appVersion: app.getVersion()
   };
 }
@@ -105,6 +128,8 @@ async function pollOnce(full = false) {
     if (res.changed) {
       store.merge(res, d.account);
       d.version = res.version;
+    } else {
+      store.pruneOld(); // 程式連續開好幾天時，超過 3 天的訊息也會自動移除
     }
     store.save();
   } catch (e) {
@@ -476,10 +501,15 @@ function createPopup() {
     alwaysOnTop: true,
     minimizable: false,
     maximizable: false,
+    fullscreenable: false,
+    thickFrame: false,
     webPreferences: { preload: PRELOAD, contextIsolation: true, sandbox: true }
   });
   popupWin.setAlwaysOnTop(true, 'screen-saver');
   popupWin.loadFile(path.join(RENDERER, 'popup.html'));
+  // 通知卡片不可以被放大成整個螢幕
+  popupWin.on('maximize', () => { popupWin.unmaximize(); fixPopupBounds(); });
+  popupWin.on('enter-full-screen', () => { popupWin.setFullScreen(false); fixPopupBounds(); });
   lockNavigation(popupWin);
 }
 
@@ -511,14 +541,9 @@ function showPopup(withSound) {
   if (popupWin.webContents.isLoading()) popupWin.webContents.once('did-finish-load', send); else send();
 
   // 即時通知：放大卡片（大字）、放在螢幕正中央；其他訊息：右下角
-  const wa = screen.getPrimaryDisplay().workArea;
-  const urgent = msg.priority === 'urgent';
-  const [w, h] = urgent ? [Math.min(720, wa.width - 40), Math.min(520, wa.height - 40)] : [456, 318];
-  popupWin.setResizable(true);
-  popupWin.setSize(w, h);
-  popupWin.setResizable(false);
-  if (urgent) popupWin.setPosition(wa.x + Math.round((wa.width - w) / 2), wa.y + Math.round((wa.height - h) / 2));
-  else popupWin.setPosition(wa.x + wa.width - w - 4, wa.y + wa.height - h - 4);
+  popupUrgent = msg.priority === 'urgent';
+  const urgent = popupUrgent;
+  fixPopupBounds(true);
 
   // 務必在螢幕最上層：每次顯示都重新設定最上層並移到最前面
   popupWin.setAlwaysOnTop(true, 'screen-saver');
@@ -531,6 +556,28 @@ function showPopup(withSound) {
   if (msg.priority === 'normal' && !isLocked()) popupHideTimer = setTimeout(() => { popupQueue = []; hidePopup(); }, 30000);
 }
 
+/** 卡片的大小與位置：即時通知在正中央（最大 720×520），其他在右下角 456×318 */
+let popupUrgent = false;
+function popupWantBounds() {
+  const wa = screen.getPrimaryDisplay().workArea;
+  const [w, h] = popupUrgent ? [Math.min(720, wa.width - 40), Math.min(520, wa.height - 40)] : [456, 318];
+  return popupUrgent
+    ? { x: wa.x + Math.round((wa.width - w) / 2), y: wa.y + Math.round((wa.height - h) / 2), width: w, height: h }
+    : { x: wa.x + wa.width - w - 4, y: wa.y + wa.height - h - 4, width: w, height: h };
+}
+function fixPopupBounds(force) {
+  if (!popupWin || popupWin.isDestroyed()) return;
+  const want = popupWantBounds();
+  const b = popupWin.getBounds();
+  // 使用者拖曳移動卡片沒關係；只有大小不對（例如被撐成整個螢幕）才改回來
+  if (force || Math.abs(b.width - want.width) > 4 || Math.abs(b.height - want.height) > 4) {
+    popupWin.setResizable(true);
+    popupWin.setBounds(force ? want : { ...want, x: b.x, y: b.y });
+    popupWin.setResizable(false);
+    if (!force) { const c = popupWin.getBounds(); if (c.width > want.width + 50 || c.height > want.height + 50) popupWin.setBounds(want); }
+  }
+}
+
 // 即時通知顯示期間，每 1.5 秒確認一次仍在最上層（避免被簡報放映、全螢幕影片等蓋住）
 let onTopTimer = null;
 function keepOnTop(on) {
@@ -541,6 +588,7 @@ function keepOnTop(on) {
     if (!popupWin || popupWin.isDestroyed() || !popupWin.isVisible()) { clearInterval(onTopTimer); onTopTimer = null; return; }
     popupWin.setAlwaysOnTop(true, 'screen-saver');
     popupWin.moveTop();
+    fixPopupBounds();
   }, 1500);
 }
 
@@ -552,14 +600,46 @@ function hidePopup() {
 
 /* ───────────────────────── 左上角閃爍小圖示（靜音時段） ───────────────────────── */
 
+const FLASHER_SIZE = 44;
+let flasherAck = 0;   // 使用者點過小圖示時的未讀數；未讀沒有變多前不再顯示
+
+/** 小圖示一定要維持 44×44：曾發生 Windows 把它撐成整個螢幕（黃色大畫面、蓋住一切、連工作管理員都在它下面） */
+function fixFlasherBounds() {
+  if (!flasherWin || flasherWin.isDestroyed()) return;
+  const wa = screen.getPrimaryDisplay().workArea;
+  const want = { x: wa.x + 6, y: wa.y + 6, width: FLASHER_SIZE, height: FLASHER_SIZE };
+  const b = flasherWin.getBounds();
+  if (flasherWin.isMaximized()) flasherWin.unmaximize();
+  if (flasherWin.isFullScreen()) flasherWin.setFullScreen(false);
+  // 容許 4 像素誤差（Windows 縮放 125%、150% 時回報的大小可能差 1、2 像素），避免一直重設
+  const off = (p, q) => Math.abs(p - q) > 4;
+  if (off(b.x, want.x) || off(b.y, want.y) || off(b.width, want.width) || off(b.height, want.height)) {
+    flasherWin.setBounds(want);
+    const c = flasherWin.getBounds();
+    // 還是不對（例如縮放比例造成）：整個關掉重建，絕不留下大視窗
+    if (c.width > FLASHER_SIZE * 3 || c.height > FLASHER_SIZE * 3) {
+      flasherWin.destroy();
+      flasherWin = null;
+    }
+  }
+}
+
 function createFlasher() {
   flasherWin = new BrowserWindow({
-    width: 44,
-    height: 44,
+    width: FLASHER_SIZE,
+    height: FLASHER_SIZE,
+    minWidth: FLASHER_SIZE,
+    minHeight: FLASHER_SIZE,
+    maxWidth: FLASHER_SIZE,
+    maxHeight: FLASHER_SIZE,
     show: false,
     frame: false,
+    thickFrame: false,
     transparent: true,
     resizable: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
     movable: false,
     skipTaskbar: true,
     focusable: false,
@@ -570,20 +650,29 @@ function createFlasher() {
   flasherWin.setAlwaysOnTop(true, 'screen-saver');
   flasherWin.setVisibleOnAllWorkspaces(true);
   flasherWin.loadFile(path.join(RENDERER, 'flasher.html'));
+  // 任何被放大、全螢幕、改變大小的情況都立刻改回來
+  const guard = () => setImmediate(fixFlasherBounds);
+  flasherWin.on('maximize', guard);
+  flasherWin.on('enter-full-screen', guard);
+  flasherWin.on('resize', guard);
+  flasherWin.on('moved', guard);
 }
 
 function updateFlasher() {
   const d = store.data;
   const quiet = isQuiet(d.settings.quietRanges);
   const n = store.unreadIds().length;
-  const shouldShow = auth.isSignedIn() && quiet && n > 0;
+  if (n < flasherAck) flasherAck = n;   // 有讀掉幾則：之後有新訊息時再出現
+  const shouldShow = auth.isSignedIn() && quiet && n > 0 && n > flasherAck;
   if (!shouldShow) {
     if (flasherWin && !flasherWin.isDestroyed() && flasherWin.isVisible()) flasherWin.hide();
     return;
   }
   if (!flasherWin || flasherWin.isDestroyed()) createFlasher();
-  const wa = screen.getPrimaryDisplay().workArea;
-  flasherWin.setPosition(wa.x + 6, wa.y + 6);
+  fixFlasherBounds();
+  if (!flasherWin) createFlasher();
+  fixFlasherBounds();
+  if (!flasherWin) return;
   const send = () => flasherWin.webContents.send('flasher', { count: n });
   if (flasherWin.webContents.isLoading()) flasherWin.webContents.once('did-finish-load', send); else send();
   if (!flasherWin.isVisible()) flasherWin.showInactive();
@@ -754,6 +843,31 @@ function registerIpc() {
     store.save();
     broadcast();
   });
+  handle('fav:wordTabs', (tabs) => {
+    if (!Array.isArray(tabs) || tabs.length > 30) throw new Error('常用詞資料不正確');
+    store.data.wordTabs = tabs
+      .filter((t) => t && typeof t.name === 'string' && t.name.trim())
+      .map((t) => ({
+        id: String(t.id || newId()), name: t.name.trim().slice(0, 10),
+        words: Array.from(new Set((Array.isArray(t.words) ? t.words : []).map((w) => String(w).trim().slice(0, 40)).filter(Boolean))).slice(0, 2000)
+      }));
+    store.save();
+    broadcast();
+  });
+  handle('fav:restoreWordTabs', () => {
+    // 把內建頁籤（教師、學生、地點、班級）缺的加回來；內建的地點、班級缺的詞也補回，自己加的不動
+    const tabs = store.data.wordTabs.map((t) => ({ ...t, words: t.words.slice() }));
+    let added = 0;
+    builtinWordTabs().forEach((b) => {
+      const t = tabs.find((x) => x.id === b.id);
+      if (!t) { tabs.push(b); added += b.words.length || 1; return; }
+      b.words.forEach((w) => { if (!t.words.includes(w)) { t.words.push(w); added++; } });
+    });
+    store.data.wordTabs = tabs;
+    store.save();
+    broadcast();
+    return added;
+  });
   handle('fav:restoreBuiltins', () => {
     // 把被刪掉的內建範本加回來，自己新增的不動
     const have = new Set(store.data.templates.map((t) => t.id));
@@ -776,7 +890,19 @@ function registerIpc() {
     return r.filePath;
   });
 
-  handle('directory', async () => (await api.call('directory')).users);
+  handle('directory', async () => {
+    const d = store.data.directory;
+    if (d && Array.isArray(d.users) && d.users.length) {
+      if (Date.now() - d.at > DIR_REFRESH_MS) refreshDirectory().catch(() => {});   // 舊了就在背景更新，先用手上的
+      return { users: d.users, at: d.at };
+    }
+    const users = await refreshDirectory();
+    return { users, at: store.data.directory.at };
+  });
+  handle('directory:refresh', async () => {
+    const users = await refreshDirectory();
+    return { users, at: store.data.directory.at };
+  });
   handle('admin:users', async () => (await api.call('adminListUsers')).users);
   handle('admin:updateUser', async (user) => { await api.call('adminUpdateUser', { user }); });
   handle('admin:messages', async () => (await api.call('adminMessages')).messages);
@@ -831,7 +957,18 @@ function registerIpc() {
 
   handle('open:external', (url) => openExternal(url));
   handle('open:main', (tab) => openMain(tab));
+  handle('flasher:click', () => {
+    // 點了左上角小圖示：先把小圖示收起來（未讀沒有變多前不再出現），再打開訊息中心
+    flasherAck = store.unreadIds().length;
+    if (flasherWin && !flasherWin.isDestroyed()) flasherWin.hide();
+    openMain('inbox');
+  });
   handle('popup:close', () => { popupQueue = []; hidePopup(); });
+  handle('app:quit', () => {
+    // 左下角「結束程式」：正常結束，3 秒內沒關掉就強制關閉
+    setTimeout(() => { if (store) store.flush(); app.exit(0); }, 3000);
+    quitApp();
+  });
 }
 
 function backendTooOld(e, ver = 'v0.11.0') {
@@ -995,11 +1132,14 @@ if (!app.requestSingleInstanceLock()) {
 
     if (auth.isSignedIn()) pollOnce(true);
     setInterval(evaluate, 10000);
+    setTimeout(directoryTick, 15000);          // 開機 15 秒後先更新一次全校名單
+    setInterval(directoryTick, 60000);         // 之後每分鐘檢查，超過 30 分鐘就背景更新
     powerMonitor.on('resume', () => pollOnce(true));
     powerMonitor.on('lock-screen', onLock);
     powerMonitor.on('unlock-screen', onUnlock);
     setInterval(checkLockState, 5000);
-    screen.on('display-metrics-changed', () => updateFlasher());
+    // 螢幕解析度、縮放比例改變或螢幕休眠醒來時：小圖示與卡片的大小、位置重新校正
+    screen.on('display-metrics-changed', () => { fixFlasherBounds(); fixPopupBounds(); updateFlasher(); });
   });
 
   app.on('window-all-closed', () => { /* 常駐系統匣，不結束 */ });

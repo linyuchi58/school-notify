@@ -31,4 +31,19 @@ function builtinTemplates() {
   return BUILTIN_TEMPLATES.map((text, i) => ({ id: 'builtin-' + (i + 1), text, pinned: false, builtin: true }));
 }
 
-module.exports = { builtinTemplates };
+/* 常用詞頁籤（發送頁右下）：點一下把詞放進訊息；使用者可自行增刪修改頁籤與內容 */
+const GRADES = ['一', '二', '三', '四', '五', '六'];
+const CLASSES = ['甲', '乙', '丙', '丁', '戊'];
+const BUILTIN_PLACES = ['教務處', '學務處', '總務處', '輔導室', '校長室', '健康中心', '圖書館', '電腦教室',
+  '會議室', '活動中心', '操場', '川堂', '警衛室', '幼兒園'];
+
+function builtinWordTabs() {
+  return [
+    { id: 'tab-teacher', name: '教師', words: [] },
+    { id: 'tab-student', name: '學生', words: [] },
+    { id: 'tab-place', name: '地點', words: BUILTIN_PLACES.slice() },
+    { id: 'tab-class', name: '班級', words: GRADES.flatMap((g) => CLASSES.map((c) => g + c)) }
+  ];
+}
+
+module.exports = { builtinTemplates, builtinWordTabs };

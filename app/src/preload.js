@@ -38,6 +38,9 @@ contextBridge.exposeInMainWorld('api', {
   saveLists: (list) => call('fav:lists', list),
   restoreBuiltins: () => call('fav:restoreBuiltins'),
   directory: () => call('directory'),
+  refreshDirectory: () => call('directory:refresh'),
+  saveWordTabs: (tabs) => call('fav:wordTabs', tabs),
+  restoreWordTabs: () => call('fav:restoreWordTabs'),
   adminUsers: () => call('admin:users'),
   adminUpdateUser: (u) => call('admin:updateUser', u),
   adminMessages: () => call('admin:messages'),
@@ -51,12 +54,15 @@ contextBridge.exposeInMainWorld('api', {
   saveSettings: (s) => call('settings:save', s),
   openExternal: (url) => call('open:external', url),
   openMain: (tab) => call('open:main', tab),
+  flasherClick: () => call('flasher:click'),
   closePopup: () => call('popup:close'),
+  quitApp: () => call('app:quit'),
   onState: listen('state'),
   onGoto: listen('goto'),
   onPopup: listen('popup'),
   onFlasher: listen('flasher'),
   onSound: listen('sound'),
   onViewer: listen('viewer'),
-  onUpdate: listen('update')
+  onUpdate: listen('update'),
+  onDirectory: listen('directory')
 });

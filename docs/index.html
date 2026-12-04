@@ -50,6 +50,33 @@
     summary { cursor: pointer; font-weight: 600; font-size: 16.5px; }
     details p, details ul { margin: 6px 0 0; }
     ul.feat { margin: 0; padding-left: 22px; }
+    /* 智慧型應用程式控制：照片步驟 */
+    .sac { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin: 12px 0 6px; padding: 0; list-style: none; counter-reset: sac; }
+    .sac li { counter-increment: sac; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fafbfc; }
+    .sac img { display: block; width: 100%; height: 150px; object-fit: cover; border-bottom: 1px solid var(--line); }
+    .sac p { margin: 0; padding: 8px 12px 10px; font-size: 15px; }
+    .sac p::before { content: counter(sac); display: inline-flex; width: 24px; height: 24px; border-radius: 50%; background: var(--blue); color: #fff;
+      font-weight: 700; font-size: 13.5px; align-items: center; justify-content: center; margin-right: 6px; vertical-align: 1px; }
+    .sac-block { border: 2px solid #f5c26b; background: #fffdf6; border-radius: 10px; padding: 10px 14px; margin: 8px 0; }
+    .sac-block h4 { margin: 0 0 4px; font-size: 16.5px; }
+    @media (max-width: 640px) { .sac { grid-template-columns: 1fr; } .sac img { height: auto; } }
+    /* 關閉程式的示意圖 */
+    .howto { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 12px 0; }
+    .howto .card { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: #fafbfc; }
+    .howto h3 { margin: 0 0 6px; font-size: 17px; }
+    .howto .tag { display: inline-block; background: #dcfce7; color: #166534; border-radius: 10px; padding: 0 8px; font-size: 12.5px; font-weight: 700; margin-left: 4px; }
+    .howto ol { margin: 6px 0 0; padding-left: 20px; font-size: 15px; }
+    .mock { background: #1f2937; color: #fff; border-radius: 6px; padding: 8px; font-size: 13px; margin: 8px 0; }
+    .mock .bar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+    .mock .caret { border: 2px solid #fde047; border-radius: 4px; padding: 0 6px; font-weight: 700; }
+    .mock .ico { border: 2px solid #fde047; border-radius: 4px; padding: 0 4px; }
+    .mock .menu { background: #fff; color: #111; border-radius: 4px; margin: 0 0 6px auto; width: 150px; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+    .mock .menu div { padding: 3px 10px; }
+    .mock .menu .hit { background: #fde047; font-weight: 700; }
+    .mock .side { background: #1b2430; padding: 8px; border-radius: 4px; width: 150px; line-height: 1.5; }
+    .mock .quit { color: #fde047; font-size: 12px; outline: 2px solid #fde047; outline-offset: 2px; display: inline-block; margin-top: 4px; }
+    kbd { border: 1px solid #9ca3af; border-bottom-width: 3px; border-radius: 4px; padding: 0 5px; background: #fff; font-family: inherit; font-size: 14px; }
+    @media (max-width: 760px) { .howto { grid-template-columns: 1fr; } }
     footer { color: var(--muted); font-size: 14px; text-align: center; padding: 10px 0 40px; }
     @media (max-width: 640px) {
       .hero h1 { font-size: 27px; }
@@ -114,16 +141,84 @@
       </ol>
     </section>
 
+    <section id="smart-app-control">
+      <h2>安裝檔被「智慧型應用程式控制」擋住，無法安裝？</h2>
+      <p>部分 Windows 11 電腦開啟安裝檔時，會出現下面這類訊息，而且<b>沒有「仍要執行」可以按</b>：</p>
+      <div class="sac-block">
+        <h4>🛡 智慧型應用程式控制已封鎖可能不安全的應用程式</h4>
+        <span style="color:var(--muted)">（英文版：Smart App Control blocked an app that may be unsafe）</span>
+      </div>
+      <p>這是 Windows 11 的「智慧型應用程式控制」功能擋住了沒有購買數位簽章的程式，<b>不是病毒</b>。請依照下面 8 個步驟把它關閉，再重新開啟安裝檔：</p>
+      <ol class="sac">
+        <li><img src="img/sac-1.jpg" alt="螢幕左下角的 Windows 開始按鈕" loading="lazy"><p>按螢幕<b>最下方工作列</b>的 <b>Windows 開始鈕</b>（藍色四格圖示）。</p></li>
+        <li><img src="img/sac-2.jpg" alt="齒輪圖示的設定" loading="lazy"><p>在開始選單點<b>齒輪圖示「設定」</b>。</p></li>
+        <li><img src="img/sac-3.jpg" alt="設定左邊選單的隱私權與安全性" loading="lazy"><p>在設定視窗<b>左邊的選單</b>點「<b>隱私權與安全性</b>」（盾牌圖示）。</p></li>
+        <li><img src="img/sac-4.jpg" alt="Windows 安全性" loading="lazy"><p>在右邊最上面點「<b>Windows 安全性</b>」，再點「開啟 Windows 安全性」（若有出現這個按鈕）。</p></li>
+        <li><img src="img/sac-5.jpg" alt="應用程式與瀏覽器控制" loading="lazy"><p>在 Windows 安全性視窗點「<b>應用程式與瀏覽器控制</b>」（旁邊可能有黃色驚嘆號）。</p></li>
+        <li><img src="img/sac-6.jpg" alt="智慧型應用程式控制設定" loading="lazy"><p>在最上方「智慧型應用程式控制」的下面，點「<b>智慧型應用程式控制設定</b>」。</p></li>
+        <li><img style="object-position:center 85%" src="img/sac-7.jpg" alt="選擇關閉" loading="lazy"><p>在「開啟／評估／關閉」三個選項中，點最下面的「<b>關閉</b>」。</p></li>
+        <li><img style="object-position:center 90%" src="img/sac-8.jpg" alt="使用者帳戶控制視窗按是" loading="lazy"><p>跳出「Windows 安全性—要允許此 App 對您的裝置進行變更嗎？」時，按<b>左邊的「是」</b>（不是右邊藍色的「否」）。</p></li>
+      </ol>
+      <p>完成後回到「下載」資料夾，重新雙擊安裝檔即可安裝；若出現藍色的「Windows 已保護您的電腦」，照上面第 2 步的方法按「其他資訊」→「仍要執行」。</p>
+      <div class="note">⚠ 注意：
+        <ul style="margin:4px 0 0; padding-left:20px">
+          <li>「設定」右上角的搜尋框直接輸入「<b>智慧型應用程式控制</b>」，也可以跳到第 7 步的畫面。</li>
+          <li>已更新到 2026 年春季以後版本的 Windows 11，安裝好之後可以回到同一頁改回「開啟」；<b>較舊版本的 Windows 11 關閉後就無法再開啟</b>（除非重設電腦），但不影響一般使用，學校的防毒軟體仍會繼續保護電腦。</li>
+          <li>如果選項是灰色、不能點，代表這台電腦由學校統一管理，請找資訊組協助。</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="close-app">
+      <h2>更新新版時，舊版要先關掉嗎？</h2>
+      <p><b>v0.15.0 以後的安裝檔會自動把舊版關掉</b>，老師只要下載新版、雙擊安裝檔就好。</p>
+      <p>如果安裝時仍出現「校園訊息通知正在執行」或「無法關閉」，請用下面任一個方法把程式關掉，再重新雙擊安裝檔：</p>
+      <div class="howto">
+        <div class="card">
+          <h3>方法一：右下角圖示<span class="tag">最常用</span></h3>
+          <div class="mock" aria-hidden="true">
+            <div class="menu"><div>開啟訊息中心</div><div>全部標為已讀</div><div>立即檢查新訊息</div><div>檢查新版本</div><div class="hit">結束程式</div></div>
+            <div class="bar"><span class="caret">^</span><span class="ico">📢</span><span>中</span><span>下午 1:15</span></div>
+          </div>
+          <ol>
+            <li>看螢幕<b>最右下角</b>（時間的左邊）。</li>
+            <li>看不到 📢 圖示時，先按一下向上的箭頭 <b>^</b>，會跳出一小格圖示。</li>
+            <li>在 📢 <b>校園訊息通知</b>圖示上按<b>滑鼠右鍵</b>。</li>
+            <li>在跳出的選單<b>最下面</b>選「<b>結束程式</b>」。</li>
+          </ol>
+        </div>
+        <div class="card">
+          <h3>方法二：程式視窗左下角</h3>
+          <div class="mock" aria-hidden="true">
+            <div class="side">王老師<br><span style="color:#9fb0c4">可張貼</span><br>🟢 已連線<br><span class="quit">⏻ 結束程式</span></div>
+          </div>
+          <ol>
+            <li>打開校園訊息通知的視窗（點右下角 📢 圖示，或從「開始」搜尋「校園訊息通知」）。</li>
+            <li>按視窗<b>左下角</b>灰色小字「<b>⏻ 結束程式</b>」。</li>
+            <li>出現確認視窗時按「確定」。</li>
+          </ol>
+          <p style="font-size:14px;color:var(--muted);margin:6px 0 0">※ v0.14.1 以後的版本才有這個按鈕。</p>
+        </div>
+        <div class="card">
+          <h3>方法三：工作管理員<span class="tag" style="background:#fee2e2;color:#991b1b">前兩個都不行時</span></h3>
+          <ol>
+            <li>同時按鍵盤 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd>，會開啟「工作管理員」。</li>
+            <li>在清單裡找到「<b>校園訊息通知</b>」（可在上方搜尋框輸入「校園」）。</li>
+            <li>在它上面按<b>滑鼠右鍵</b> →「<b>結束工作</b>」。</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
     <section>
       <h2>常見問題</h2>
       <details>
         <summary>以後有新版本要怎麼更新？</summary>
-        <p>不用再來這個網頁。程式會自動檢查，有新版會跳出「更新提醒」視窗，照視窗說明操作即可。</p>
-        <div class="note">⚠ 安裝新版前，<b>一定要先完全關閉本程式</b>：到螢幕右下角的常駐程式區（看不到時先按 <b>^</b> 展開），在校園訊息通知圖示上<b>按滑鼠右鍵 → 選「結束程式」</b>，並確認工作列上沒有開著本程式，再執行安裝檔，否則會安裝失敗。</div>
+        <p>不用再來這個網頁。程式會自動檢查，有新版會跳出「更新提醒」視窗：按「下載新版安裝檔」，下載完雙擊安裝檔即可，安裝程式會自動關閉舊版。</p>
       </details>
       <details>
         <summary>安裝時出現「校園訊息通知無法關閉」或安裝失敗？</summary>
-        <p>代表程式還在執行。請照上面的方法從右下角圖示「結束程式」，再重新執行安裝檔。仍不行時，重新開機後立刻執行安裝檔。</p>
+        <p>代表舊版還在執行（v0.14.1 以前的安裝檔不會自動關閉）。請照上面「<a href="#close-app">更新新版時，舊版要先關掉嗎？</a>」的三個方法之一把程式關掉，再重新雙擊安裝檔。</p>
       </details>
       <details>
         <summary>登入後一直顯示「等待管理者核准」？</summary>

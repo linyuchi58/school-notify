@@ -2,9 +2,11 @@
 const fs = require('fs');
 const path = require('path');
 const { app } = require('electron');
-const { builtinTemplates } = require('./templates');
+const { builtinTemplates, builtinWordTabs } = require('./templates');
 
 const DELETED_KEEP = 10;
+// 訊息最多保留 3 天（含已刪除區），太舊的自動移除，避免資料越積越多拖慢程式
+const KEEP_DAYS = 3;
 
 const DEFAULT_SETTINGS = {
   // 靜音時段：這些時間內只在左上角顯示黃底紅色閃爍小圖示（即時通知除外）
@@ -30,6 +32,30 @@ class Store {
     this.data = this._load();
     this._timer = null;
     this._migrateAcks();
+    this.pruneOld();
+  }
+
+  /** 保留天數：後台設定，但最多 3 天（後台還沒更新時也一樣） */
+  keepDays() {
+    const n = Number(this.data.serverConfig && this.data.serverConfig.messageDays) || KEEP_DAYS;
+    return Math.max(1, Math.min(n, KEEP_DAYS));
+  }
+
+  /** 移除超過保留天數的訊息（包含已刪除區裡的），回傳移除幾則 */
+  pruneOld() {
+    const d = this.data;
+    const cutoff = Date.now() - this.keepDays() * 86400000;
+    let n = 0;
+    for (const [id, m] of Object.entries(d.messages)) {
+      if ((m.createdAt || 0) >= cutoff) continue;
+      delete d.messages[id];
+      delete d.state[id];
+      delete d.pendingAcks[id];
+      n++;
+    }
+    for (const [id, t] of Object.entries(d.purged)) if (Date.now() - t > (this.keepDays() + 1) * 86400000) delete d.purged[id];
+    if (n) this.save();
+    return n;
   }
 
   /** v0.11.0 更新前已讀的訊息：視為已按「知道了」，補回報給後台 */
@@ -53,7 +79,7 @@ class Store {
     return {
       account: d.account || null,          // 目前登入的 email
       user: d.user || null,                // 後台回傳的使用者資料（角色、狀態）
-      serverConfig: d.serverConfig || { pollSeconds: 20, messageDays: 30, groups: [] },
+      serverConfig: d.serverConfig || { pollSeconds: 20, messageDays: KEEP_DAYS, groups: [] },
       version: d.version || '',
       messages: d.messages || {},          // id → 訊息
       state: d.state || {},                // id → { read, deleted, deletedAt, remindAt, notified, firstSeen }
@@ -63,7 +89,11 @@ class Store {
       settings: { ...DEFAULT_SETTINGS, ...(d.settings || {}) },
       // 常用訊息與常用名單：存在這台電腦，換帳號也保留
       templates: Array.isArray(d.templates) ? d.templates : builtinTemplates(),
-      lists: Array.isArray(d.lists) ? d.lists : []
+      lists: Array.isArray(d.lists) ? d.lists : [],
+      // 常用詞（教師、學生、地點、班級等頁籤）：點一下放進訊息
+      wordTabs: Array.isArray(d.wordTabs) ? d.wordTabs : builtinWordTabs(),
+      // 全校名單快取：{ at, users }，背景每 30 分鐘更新
+      directory: d.directory || null
     };
   }
 
@@ -81,7 +111,7 @@ class Store {
 
   /** 換帳號或登出時清掉訊息，但保留本機設定 */
   resetAccount(email) {
-    Object.assign(this.data, { account: email, user: null, version: '', messages: {}, state: {}, purged: {}, pendingAcks: {} });
+    Object.assign(this.data, { account: email, user: null, version: '', messages: {}, state: {}, purged: {}, pendingAcks: {}, directory: null });
     this.save();
   }
 
@@ -96,9 +126,10 @@ class Store {
     const newIds = [];
     const serverIds = new Set();
 
+    const cutoff = Date.now() - this.keepDays() * 86400000;
     for (const m of res.messages || []) {
       serverIds.add(m.id);
-      if (d.purged[m.id]) continue;
+      if (d.purged[m.id] || (m.createdAt || 0) < cutoff) continue;
       const isNew = !d.messages[m.id];
       d.messages[m.id] = m;
       if (isNew) {
@@ -135,9 +166,8 @@ class Store {
         delete d.state[id];
       }
     }
-    // 清掉太舊的永久移除紀錄
-    const keepMs = ((d.serverConfig.messageDays || 30) + 7) * 86400000;
-    for (const [id, t] of Object.entries(d.purged)) if (Date.now() - t > keepMs) delete d.purged[id];
+    // 超過 3 天的訊息（含已刪除區）與太舊的永久移除紀錄一併清掉
+    this.pruneOld();
 
     this.save();
     return newIds;

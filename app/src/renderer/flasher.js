@@ -7,4 +7,5 @@ window.api.onFlasher(({ count: n }) => {
   icon.title = `有 ${n} 則未讀訊息，點一下查看`;
 });
 
-icon.addEventListener('click', () => window.api.openMain('inbox'));
+// 點一下：小圖示先收起來，再打開訊息中心（以免小圖示擋在訊息中心前面）
+icon.addEventListener('click', () => window.api.flasherClick());

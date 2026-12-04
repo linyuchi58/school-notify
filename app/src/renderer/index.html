@@ -57,6 +57,7 @@
         <div id="me-name" class="me-name"></div>
         <div id="me-role" class="muted small"></div>
         <div id="conn" class="small"></div>
+        <button id="btn-quit" class="quit-link" title="完全關閉校園飛鴿（關閉後不會收到任何通知）">⏻ 結束程式</button>
       </div>
     </nav>
 
@@ -83,7 +84,7 @@
       <!-- 已刪除 -->
       <div class="panel" id="tab-deleted" hidden>
         <header class="panel-head">
-          <h2>已刪除 <span class="muted small">（只保留最近 10 筆）</span></h2>
+          <h2>已刪除 <span class="muted small">（只保留最近 10 筆，最多 3 天）</span></h2>
         </header>
         <div id="deleted-list" class="list"></div>
       </div>
@@ -91,7 +92,7 @@
       <!-- 我發送的 -->
       <div class="panel" id="tab-sent" hidden>
         <header class="panel-head">
-          <h2>我發送的 <span class="muted small">（最近 30 天；可查看誰已按「知道了」、再提醒還沒按的人、強制刪除）</span></h2>
+          <h2>我發送的 <span class="muted small">（最近 3 天；可查看誰已按「知道了」、再提醒還沒按的人、強制刪除）</span></h2>
           <span class="msg-sp"></span>
           <button id="btn-sent-refresh" class="btn small">⟳ 重新整理</button>
         </header>
@@ -123,8 +124,18 @@
             </div>
             <div id="c-groups" class="chooser" hidden></div>
             <div id="c-users-wrap" class="chooser" hidden>
-              <input id="c-user-search" type="search" placeholder="搜尋姓名或 email…">
+              <div class="pick-bar">
+                <input id="c-user-search" type="search" placeholder="搜尋姓名或 email…">
+                <button id="c-pick-shown" class="btn small" title="把下面目前列出的人全部勾選">全選列出的人</button>
+                <button id="c-pick-clear" class="btn small" title="取消所有勾選">清除</button>
+              </div>
               <div id="c-users" class="user-pick"></div>
+              <div class="pick-foot muted small">
+                <span id="c-pick-count"></span>
+                <span class="spacer"></span>
+                <span id="c-dir-time"></span>
+                <button id="c-dir-refresh" class="linkbtn dark" title="名單平常每 30 分鐘自動更新；剛加入的老師找不到時按這裡">🔄 立即更新名單</button>
+              </div>
             </div>
           </div>
 
@@ -159,7 +170,7 @@
 
         <!-- 常用訊息與常用名單 -->
         <aside class="fav" id="fav">
-          <input id="fav-search" type="search" placeholder="🔍 搜尋常用訊息或名單…">
+          <input id="fav-search" type="search" placeholder="🔍 搜尋常用訊息或常用詞…">
           <section class="fav-sec" id="fav-msg-sec">
             <div class="fav-head">
               <span>📝 常用訊息 <span id="fav-msg-count" class="muted small"></span></span>
@@ -172,15 +183,19 @@
           <div id="fav-split" class="fav-split" title="上下拖曳調整大小">⋯</div>
           <section class="fav-sec grow">
             <div class="fav-head">
-              <span>👥 常用名單 <span id="fav-list-count" class="muted small"></span></span>
+              <span>🏷️ 常用詞</span>
               <span class="spacer"></span>
-              <button id="btn-list-save" class="btn small" title="把左邊目前選的接收對象存成名單">＋ 存目前對象</button>
+              <button id="btn-word-add" class="btn small" title="在目前頁籤新增詞（可一次貼上很多個，用逗號、頓號或換行分開）">＋ 新增詞</button>
+              <button id="btn-word-edit" class="btn small" title="一次修改目前頁籤的全部內容">✎ 整頁編輯</button>
             </div>
-            <div id="fav-list-list" class="fav-list"></div>
+            <div id="word-tabs" class="word-tabs"></div>
+            <div id="word-list" class="word-list"></div>
           </section>
           <div class="fav-foot muted small">
-            點一下套用・☆ 置頂・✎ 編輯
+            點一下放進訊息（先選取訊息裡的【】會直接取代）・詞按右鍵刪除・頁籤按右鍵改名或刪除
+            <span class="spacer"></span>
             <button id="btn-tpl-restore" class="linkbtn" title="把刪掉的內建廣播範本加回來">還原內建範本</button>
+            <button id="btn-word-restore" class="linkbtn" title="把刪掉的內建頁籤、地點、班級加回來">還原內建詞</button>
           </div>
         </aside>
         </div>
@@ -197,10 +212,21 @@
           </div>
         </dialog>
 
+        <dialog id="word-dialog" class="fav-dialog">
+          <h3 id="wd-title"></h3>
+          <div id="wd-hint" class="muted small"></div>
+          <input id="wd-name" placeholder="頁籤名稱，例如：處室、社團" maxlength="10">
+          <textarea id="wd-text" rows="10" placeholder="每行一個，或用逗號、頓號分開"></textarea>
+          <div class="row gap end">
+            <button id="wd-del" class="btn danger" hidden>刪除這個頁籤</button>
+            <span class="spacer"></span>
+            <button id="wd-cancel" class="btn">取消</button>
+            <button id="wd-ok" class="btn primary">儲存</button>
+          </div>
+        </dialog>
+
         <dialog id="fav-dialog" class="fav-dialog">
           <h3 id="fd-title"></h3>
-          <input id="fd-name" placeholder="名單名稱，例如：低年級導師">
-          <div id="fd-summary" class="muted small"></div>
           <textarea id="fd-text" rows="6" maxlength="5000" placeholder="訊息內容。要填的地方用【】標示，例如：請【班級】導師到【處室】"></textarea>
           <div class="row gap end">
             <button id="fd-cancel" class="btn">取消</button>

@@ -5,7 +5,10 @@ const $$ = (s) => Array.from(document.querySelectorAll(s));
 let S = null;                 // 目前狀態（主程式送來的快照）
 let currentTab = 'inbox';
 let openPanel = null;         // { id, type: 'snooze' | 'at', value }
-let directory = null;         // 可選的人員名單
+let directory = null;         // 可選的人員名單（全校名單，主程式每 30 分鐘在背景更新）
+let directoryAt = 0;          // 名單最後更新時間
+const pickedUsers = new Set(); // 「指定人員」已勾選的 email（搜尋篩選時也保留）
+const strokeCollator = new Intl.Collator('zh-Hant-TW-u-co-stroke');
 let adminUsers = [];
 let settingsDirty = false;
 let attachments = [];         // 發送訊息時選好的附件 { token, name, size }
@@ -308,7 +311,7 @@ async function loadSent() {
   box.replaceChildren(el('div', { class: 'empty' }, '載入中…'));
   try {
     const list = await window.api.mySent();
-    box.replaceChildren(...(list.length ? list.map(manageCard) : [el('div', { class: 'empty' }, '最近 30 天沒有發送過訊息')]));
+    box.replaceChildren(...(list.length ? list.map(manageCard) : [el('div', { class: 'empty' }, '最近 3 天沒有發送過訊息')]));
   } catch (e) {
     box.replaceChildren(el('div', { class: 'empty' }, e.message));
   }
@@ -360,11 +363,11 @@ async function resendToPending(m, pending) {
   $('input[name="c-target"][value="users"]').checked = true;
   updateTargetUi();
   $('#c-user-search').value = '';
+  const known = new Set((directory || []).map((u) => u.email));
+  pickedUsers.clear();
+  pending.forEach((u) => { if (known.has(u.email)) pickedUsers.add(u.email); });
   renderUserPick();
-  const want = new Set(pending.map((u) => u.email));
-  const boxes = $$('#c-users input');
-  boxes.forEach((b) => { b.checked = want.has(b.value); });
-  const missing = pending.filter((u) => !boxes.some((b) => b.value === u.email)).length;
+  const missing = pending.filter((u) => !known.has(u.email)).length;
   const pri = $('#c-priority');
   if ([...pri.options].some((o) => o.value === m.priority && !o.hidden)) pri.value = m.priority;
   setExpiry(m.priority === 'urgent' ? 'next' : 'none');
@@ -497,7 +500,7 @@ async function loadCompose() {
   box.replaceChildren(...groups.map((g) =>
     el('label', { class: 'check inline' }, el('input', { type: 'checkbox', value: g, checked: checked.has(g) }), ' ' + g)));
   if (!directory) {
-    try { directory = await window.api.directory(); } catch (e) { directory = []; toast(e.message, true); }
+    try { setDirectory(await window.api.directory()); } catch (e) { directory = []; toast(e.message, true); }
   }
   renderUserPick();
   renderAttachments();
@@ -514,7 +517,7 @@ function renderExtHint() {
 
 function fileLimits() {
   const c = (S && S.serverConfig) || {};
-  return { maxFileMB: c.maxFileMB || 10, maxFiles: c.maxFiles || 3, fileDays: c.fileDays || 30 };
+  return { maxFileMB: c.maxFileMB || 10, maxFiles: c.maxFiles || 3, fileDays: Math.min(c.fileDays || 3, c.messageDays || 3, 3) };
 }
 
 function renderAttachments() {
@@ -547,14 +550,53 @@ async function pickFiles() {
   if (r.rejected.length) toast(r.rejected.map((x) => `${x.name}：${x.reason}`).join('\n'), true);
 }
 
+function setDirectory(r) {
+  const users = (r && r.users) || [];
+  directory = users.slice().sort((a, b) => strokeCollator.compare(a.name || a.email, b.name || b.email));
+  directoryAt = (r && r.at) || Date.now();
+}
+
+/** 名字太長只顯示前 4 個字，滑鼠移上去看全名 */
+const shortName = (n) => (Array.from(n).length > 4 ? Array.from(n).slice(0, 4).join('') : n);
+
 function renderUserPick() {
   const q = $('#c-user-search').value.trim().toLowerCase();
-  const checked = new Set($$('#c-users input:checked').map((i) => i.value));
-  const list = (directory || []).filter((u) => !q || u.email.includes(q) || (u.name || '').toLowerCase().includes(q));
-  $('#c-users').replaceChildren(...list.map((u) =>
-    el('label', { class: 'check' },
-      el('input', { type: 'checkbox', value: u.email, checked: checked.has(u.email) }),
-      ` ${u.name || u.email} `, el('span', { class: 'muted small' }, u.email))));
+  const list = (directory || []).filter((u) => !q || u.email.toLowerCase().includes(q) || (u.name || '').toLowerCase().includes(q));
+  $('#c-users').replaceChildren(...(list.length ? list.map((u) => {
+    const name = u.name || u.email.split('@')[0];
+    return el('label', { class: 'pick-name' + (pickedUsers.has(u.email) ? ' on' : ''), title: `${name}\n${u.email}` },
+      el('input', { type: 'checkbox', value: u.email, checked: pickedUsers.has(u.email),
+        onchange: (e) => {
+          if (e.target.checked) pickedUsers.add(u.email); else pickedUsers.delete(u.email);
+          e.target.parentElement.classList.toggle('on', e.target.checked);
+          renderPickCount();
+        } }),
+      el('span', {}, shortName(name)));
+  }) : [el('div', { class: 'muted small pick-empty' }, directory ? (q ? '找不到符合的人' : '名單是空的') : '名單載入中…')]));
+  renderPickCount();
+}
+
+function renderPickCount() {
+  const known = new Set((directory || []).map((u) => u.email));
+  [...pickedUsers].forEach((e) => { if (directory && !known.has(e)) pickedUsers.delete(e); });
+  $('#c-pick-count').textContent = `已選 ${pickedUsers.size} 人／全校 ${(directory || []).length} 人`;
+  $('#c-dir-time').textContent = directoryAt ? `名單更新於 ${new Date(directoryAt).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })}` : '';
+}
+
+async function refreshDirectoryNow() {
+  const btn = $('#c-dir-refresh');
+  btn.disabled = true;
+  btn.textContent = '更新中…';
+  try {
+    setDirectory(await window.api.refreshDirectory());
+    renderUserPick();
+    toast('全校名單已更新');
+  } catch (e) {
+    toast('名單更新失敗：' + e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🔄 立即更新名單';
+  }
 }
 
 function updateTargetUi() {
@@ -568,7 +610,7 @@ async function sendMessage() {
   const targetType = $('input[name="c-target"]:checked').value;
   let targets = [];
   if (targetType === 'groups') targets = $$('#c-groups input:checked').map((i) => i.value);
-  if (targetType === 'users') targets = $$('#c-users input:checked').map((i) => i.value);
+  if (targetType === 'users') targets = [...pickedUsers];
   if (!text && !attachments.length) return toast('請輸入訊息內容或附加檔案', true);
   if (targetType !== 'all' && !targets.length) return toast('請選擇接收對象', true);
   if (/【[^】]*】/.test(text) && !confirm('訊息裡還有【】沒有填寫，確定要送出嗎？')) return;
@@ -886,7 +928,20 @@ $('#btn-refresh').addEventListener('click', () => run(() => window.api.pollNow()
 
 $$('input[name="c-target"]').forEach((r) => r.addEventListener('change', updateTargetUi));
 $('#c-user-search').addEventListener('input', renderUserPick);
+$('#c-dir-refresh').addEventListener('click', refreshDirectoryNow);
+$('#c-pick-clear').addEventListener('click', () => { pickedUsers.clear(); renderUserPick(); });
+$('#c-pick-shown').addEventListener('click', () => {
+  $$('#c-users input').forEach((b) => pickedUsers.add(b.value));
+  renderUserPick();
+});
+window.api.onDirectory((r) => {   // 背景更新好了：換成新名單，已勾選的保留
+  setDirectory(r);
+  if (!$('#c-users-wrap').hidden) renderUserPick(); else renderPickCount();
+});
 $('#btn-send').addEventListener('click', sendMessage);
+$('#btn-quit').addEventListener('click', () => {
+  if (confirm('確定要完全結束校園飛鴿？\n\n結束後不會收到任何通知，直到下次開啟程式（或重新開機）。')) window.api.quitApp().catch(() => {});
+});
 $('#btn-attach').addEventListener('click', pickFiles);
 
 $('#btn-add-quiet').addEventListener('click', () => {

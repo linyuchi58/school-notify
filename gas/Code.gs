@@ -24,14 +24,14 @@ var CONFIG_DEFAULTS = [
   ['autoApproveDomains', '', '這些網域的帳號登入後自動啟用（例：school.edu.tw），其他網域需人工核准'],
   ['autoApproveRole', 'reader', '自動啟用時給的角色：reader 或 poster'],
   ['pollSeconds', '20', '桌面端多久檢查一次新訊息（秒），建議 15–60'],
-  ['messageDays', '30', '桌面端顯示最近幾天的訊息'],
+  ['messageDays', '3', '訊息保留幾天（最多 3 天）；超過的每天凌晨自動從試算表刪除'],
   ['groups', '全體教師,低年級,中年級,高年級,行政,科任,教室', '可選的群組名稱，逗號分隔'],
   ['maxFileMB', '10', '附件：單一檔案大小上限（MB），建議不超過 10'],
   ['latestVersion', '', '新版提醒：最新版本號（例：0.7.0）；與 downloadUrl 都填了才會提醒'],
   ['downloadUrl', '', '新版提醒：安裝檔下載網址（GitHub Releases 或雲端硬碟分享連結）'],
   ['updateNotes', '', '新版提醒：這次更新的簡短說明（可空白）'],
   ['maxFiles', '3', '附件：一則訊息最多幾個檔案'],
-  ['fileDays', '30', '附件：保留幾天，之後每天凌晨自動移到垃圾桶'],
+  ['fileDays', '3', '附件：保留幾天（不會超過訊息保留天數），之後每天凌晨自動移到垃圾桶'],
   ['schedule', '', '全校上課時間與放學時間（請在桌面程式「管理 → 上課時間」設定，不要手動修改）']
 ];
 // 預設上課時間（管理者還沒設定時使用）；days：1=週一 … 5=週五
@@ -48,7 +48,9 @@ var DEFAULT_SCHEDULE = {
   dismissal: { 1: '16:00', 2: '16:00', 3: '12:00', 4: '16:00', 5: '16:00' },
   isDefault: true
 };
-var MAX_EXPIRE_MS = 8 * 86400000; // 截止時間最多 8 天後（週五最後一節後設「下一節課」會到下週一）
+// 訊息最多保留 3 天：太舊的訊息會拖慢後台讀取，每天凌晨自動刪除
+var KEEP_DAYS = 3;
+var MAX_EXPIRE_MS = KEEP_DAYS * 86400000; // 截止時間最多 3 天後（週五最後一節後設「下一節課」會到下週一，約 2.7 天）
 // 不允許傳送的副檔名（執行檔、腳本），避免帳號被盜時被用來散播病毒
 var BLOCKED_EXT = ['exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'pif', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh',
   'ps1', 'psm1', 'hta', 'cpl', 'msc', 'jar', 'lnk', 'reg', 'dll', 'sys', 'appx', 'msix', 'iso', 'img', 'vhd', 'vhdx'];
@@ -70,6 +72,10 @@ function setup() {
   CONFIG_DEFAULTS.forEach(function (row) {
     if (existing.indexOf(row[0]) < 0) cfg.appendRow(row);
   });
+  // v0.13.0：舊版預設保留 30 天，改成最多 3 天
+  ['messageDays', 'fileDays'].forEach(function (k) {
+    if ((Number(getConfig_(k)) || 0) > KEEP_DAYS) setConfig_(k, String(KEEP_DAYS));
+  });
   var me = (Session.getActiveUser().getEmail() || '').toLowerCase();
   if (me) {
     var admins = getConfig_('adminEmails');
@@ -83,6 +89,7 @@ function setup() {
   filesFolder_(); // 建立附件資料夾（第一次會要求雲端硬碟權限）
   ensureCleanupTrigger_();
   clearCaches_();
+  cleanupFiles(); // 立刻清掉超過保留天數的訊息、附件與「知道了」紀錄
   bumpVersion_();
   // 不用 alert：alert 會等使用者在試算表按「確定」，從 Apps Script 編輯器執行時看起來像一直在轉圈
   var done = '設定完成。附件存放在雲端硬碟的「' + FILES_FOLDER_NAME + '」資料夾。修改程式後記得到「管理部署作業」發佈新版本。';
@@ -321,7 +328,7 @@ function poll_(user, req) {
     return Object.assign(base, { changed: false });
   }
   var all = readMessages_();
-  var since = Date.now() - Number(getConfig_('messageDays') || 30) * 86400000;
+  var since = Date.now() - messageDays_() * 86400000;
   var visible = [];
   var forceDeletedIds = [];
   all.forEach(function (m) {
@@ -403,7 +410,7 @@ function parseFiles_(v) {
 }
 
 function listMessages_(user, includeDeleted) {
-  var since = Date.now() - Number(getConfig_('messageDays') || 30) * 86400000;
+  var since = Date.now() - messageDays_() * 86400000;
   return readMessages_().filter(function (m) {
     return m.createdAt >= since && (includeDeleted || !m.forceDeleted);
   }).reverse();
@@ -668,9 +675,52 @@ function setSchedule_(user, input) {
   return { ok: true };
 }
 
+/** 訊息保留天數（最多 KEEP_DAYS 天） */
+function messageDays_() {
+  var n = Number(getConfig_('messageDays')) || KEEP_DAYS;
+  return Math.max(1, Math.min(n, KEEP_DAYS));
+}
+
+/** 附件保留天數（不超過訊息保留天數） */
+function fileDays_() {
+  var n = Number(getConfig_('fileDays')) || KEEP_DAYS;
+  return Math.max(1, Math.min(n, messageDays_()));
+}
+
+/** 從 Messages 工作表刪除超過保留天數的訊息，讓後台每次讀取都很快 */
+function cleanupMessages_() {
+  var cutoff = Date.now() - messageDays_() * 86400000;
+  var sh = sheet_(SHEET.messages);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  var removed = 0;
+  try {
+    var values = sh.getDataRange().getValues();
+    if (values.length <= 1) return;
+    var width = values[0].length;
+    var keep = values.slice(1).filter(function (r) {
+      var t = r[1] instanceof Date ? r[1].getTime() : Number(r[1]) || 0;
+      return r[0] && t >= cutoff;
+    });
+    removed = values.length - 1 - keep.length;
+    if (!removed) return;
+    sh.getRange(2, 1, values.length - 1, width).clearContent();
+    if (keep.length) sh.getRange(2, 1, keep.length, width).setValues(keep);
+    // 刪掉多出來的空白列，讓工作表變小（保留 50 列空白）
+    var extra = sh.getMaxRows() - (keep.length + 1) - 50;
+    if (extra > 0) sh.deleteRows(keep.length + 52, extra);
+  } finally {
+    lock.releaseLock();
+  }
+  if (removed) {
+    audit_('system', 'cleanupMessages', '刪除 ' + removed + ' 則超過 ' + messageDays_() + ' 天的訊息');
+    bumpVersion_(); // 讓各電腦重新同步，也讓舊的訊息快取失效
+  }
+}
+
 /** 清掉超過訊息保留天數的「知道了」紀錄（每天凌晨跟著附件清理一起執行） */
 function cleanupAcks_() {
-  var keepMs = ((Number(getConfig_('messageDays')) || 30) + 7) * 86400000;
+  var keepMs = (messageDays_() + 1) * 86400000;
   var sh = ackSheet_();
   var lock = LockService.getScriptLock();
   lock.waitLock(10000);
@@ -769,9 +819,9 @@ function download_(user, req) {
   return { ok: true, name: info.name, data: Utilities.base64Encode(f.getBlob().getBytes()) };
 }
 
-/** 每天執行：附件超過保留天數、或上傳後一天都沒送出的，移到垃圾桶 */
+/** 每天凌晨 3 點執行：附件超過保留天數、或上傳後一天都沒送出的，移到垃圾桶；並刪除過舊的訊息與「知道了」紀錄 */
 function cleanupFiles() {
-  var keepMs = (Number(getConfig_('fileDays')) || 30) * 86400000;
+  var keepMs = fileDays_() * 86400000;
   var now = Date.now();
   var it = filesFolder_().getFiles();
   var n = 0;
@@ -783,6 +833,7 @@ function cleanupFiles() {
     if (age > keepMs || (!meta.msgId && age > 86400000)) { f.setTrashed(true); n++; }
   }
   if (n) audit_('system', 'cleanupFiles', '移到垃圾桶 ' + n + ' 個附件');
+  try { cleanupMessages_(); } catch (e) { audit_('system', 'cleanupMessages', String(e)); }
   try { cleanupAcks_(); } catch (e) { audit_('system', 'cleanupAcks', String(e)); }
 }
 
@@ -814,11 +865,11 @@ function bumpVersion_() {
 function clientConfig_() {
   return {
     pollSeconds: Math.max(10, Number(getConfig_('pollSeconds')) || 20),
-    messageDays: Number(getConfig_('messageDays')) || 30,
+    messageDays: messageDays_(),
     groups: getConfig_('groups').split(',').map(trim_).filter(Boolean),
     maxFileMB: Number(getConfig_('maxFileMB')) || 10,
     maxFiles: Number(getConfig_('maxFiles')) || 3,
-    fileDays: Number(getConfig_('fileDays')) || 30,
+    fileDays: fileDays_(),
     blockedExt: BLOCKED_EXT,
     latestVersion: getConfig_('latestVersion'),
     downloadUrl: getConfig_('downloadUrl'),

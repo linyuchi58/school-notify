@@ -1,7 +1,7 @@
 {
   "name": "school-notify",
   "productName": "校園訊息通知",
-  "version": "0.12.0",
+  "version": "0.15.2",
   "description": "校內老師與教室電腦的即時訊息通知桌面工具",
   "main": "src/main.js",
   "scripts": {
@@ -30,6 +30,7 @@
       "icon": "assets/icon.png"
     },
     "nsis": {
+      "include": "build/installer.nsh",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
