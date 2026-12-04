@@ -5,3 +5,4 @@ app/config.json
 installer/
 build-log.txt
 build-debug.yml
+publish-log.txt
