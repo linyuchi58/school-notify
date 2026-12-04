@@ -21,8 +21,8 @@
   <!-- 登入 -->
   <section id="view-login" class="center-view" hidden>
     <div class="center-card">
-      <div class="logo">📢</div>
-      <h1>校園訊息通知</h1>
+      <div class="logo" id="login-logo">📢</div>
+      <h1 id="login-title">校園訊息通知</h1>
       <p class="muted">使用學校或個人 Google 帳號登入。<br>第一次登入後，需等待管理者核准。</p>
       <button id="btn-signin" class="btn primary big">使用 Google 帳號登入</button>
       <p id="login-msg" class="muted small"></p>
@@ -54,7 +54,7 @@
   <!-- 主畫面 -->
   <section id="view-app" hidden>
     <nav class="sidebar">
-      <div class="brand">📢 校園訊息</div>
+      <div class="brand"><img id="brand-logo" alt="" hidden><span id="brand-title">📢 校園訊息</span></div>
       <button class="tab active" data-tab="inbox">收件匣 <span id="badge-unread" class="badge" hidden></span></button>
       <button class="tab" data-tab="deleted">已刪除</button>
       <button class="tab" data-tab="compose" data-role="poster">發送訊息</button>
@@ -65,7 +65,11 @@
         <div id="me-name" class="me-name"></div>
         <div id="me-role" class="muted small"></div>
         <div id="conn" class="small"></div>
-        <button id="btn-quit" class="quit-link" title="完全關閉校園飛鴿（關閉後不會收到任何通知）">⏻ 結束程式</button>
+        <div class="foot-row">
+          <button id="btn-version" class="ver-link" title="按一下檢查新版本"></button>
+          <button id="btn-quit" class="quit-link" title="完全關閉校園飛鴿（關閉後不會收到任何通知）">⏻ 結束程式</button>
+        </div>
+        <div class="credit">程式開發：林裕集老師</div>
       </div>
     </nav>
 
@@ -100,7 +104,7 @@
       <!-- 我發送的 -->
       <div class="panel" id="tab-sent" hidden>
         <header class="panel-head">
-          <h2>我發送的 <span class="muted small">（最近 3 天；可查看誰已按「知道了」、再提醒還沒按的人、強制刪除）</span></h2>
+          <h2>我發送的 <span class="muted small">（最近 3 天；可看每個回覆選項的人數與名單、再提醒還沒回覆的人、取消預約、強制刪除）</span></h2>
           <span class="msg-sp"></span>
           <button id="btn-sent-refresh" class="btn small">⟳ 重新整理</button>
         </header>
@@ -112,10 +116,28 @@
         <header class="panel-head"><h2>發送訊息</h2></header>
         <div class="compose-wrap">
         <div class="form">
+          <div class="mode-switch" role="tablist" title="一般訊息：收件人用按鈕回覆；選項調查：收件人從你列的選項中選一個">
+            <button type="button" class="mode-btn on" data-mode="msg">💬 一般訊息</button>
+            <button type="button" class="mode-btn" data-mode="poll">📊 選項調查</button>
+          </div>
           <label class="field">
-            <span>訊息內容 <span class="muted small">（網址會自動變成可點擊的連結）</span></span>
+            <span id="c-text-label">訊息內容 <span class="muted small">（網址會自動變成可點擊的連結）</span></span>
             <textarea id="c-text" rows="7" maxlength="5000" placeholder="輸入訊息…，或從右邊「常用訊息」點一則套用。【】是要填的地方，按 Tab 可跳到下一個【】"></textarea>
           </label>
+          <div id="c-symbols" class="sym-bar" title="點一下把符號放進訊息（游標所在位置）"></div>
+
+          <div id="c-reply-wrap" class="field">
+            <span>收件人的回覆按鈕 <span class="muted small">— 收件人點一下就回覆，你可以在「我發送的」看到誰回了什麼</span></span>
+            <div class="reply-presets">
+              <label class="preset"><input type="radio" name="c-reply" value="ack" checked><span><b>✓ 知道囉</b>／🏃 馬上到／🕘 下課後處理</span></label>
+              <label class="preset"><input type="radio" name="c-reply" value="yesno"><span><b>👍 要</b>／👎 不要／📞 電話討論</span></label>
+            </div>
+          </div>
+          <div id="c-poll-wrap" class="field" hidden>
+            <span>調查選項 <span class="muted small">— 至少 2 個、最多 10 個；空白的會略過。收件人只會看到這些選項按鈕</span></span>
+            <div id="c-poll-opts" class="poll-opts"></div>
+            <div><button id="btn-poll-add" type="button" class="btn small">＋ 新增選項</button></div>
+          </div>
 
           <div class="field">
             <span>附件 <span id="c-file-hint" class="muted small"></span></span>
@@ -164,6 +186,16 @@
               <span id="c-expire-custom-label" class="expire-custom-label"></span>
             </div>
             <div id="c-expire-summary" class="muted small"></div>
+          </div>
+
+          <div class="field">
+            <span>發送時間</span>
+            <div class="row gap when-row">
+              <label class="preset"><input type="radio" name="c-when" value="now" checked><span>立即送出</span></label>
+              <label class="preset"><input type="radio" name="c-when" value="later"><span>⏰ 預約時間</span></label>
+              <input id="c-send-at" type="datetime-local" hidden>
+            </div>
+            <div id="c-when-summary" class="muted small" hidden></div>
           </div>
 
           <div class="row gap">
@@ -294,13 +326,14 @@
       <div class="panel" id="tab-admin" hidden>
         <header class="panel-head">
           <h2>管理</h2>
-          <div class="row gap">
-            <button class="btn small subtab active" data-sub="users">使用者名單</button>
-            <button class="btn small subtab" data-sub="messages">全部訊息</button>
-            <button class="btn small subtab" data-sub="schedule">上課時間</button>
-            <button id="btn-admin-reload" class="btn small">重新載入</button>
-          </div>
+          <button id="btn-admin-reload" class="btn small" title="重新從後台讀取這一頁的資料">↻ 重新載入</button>
         </header>
+        <div class="subtabs" role="tablist">
+          <button class="subtab active" data-sub="users" role="tab">👥 使用者名單</button>
+          <button class="subtab" data-sub="messages" role="tab">📋 全部訊息</button>
+          <button class="subtab" data-sub="schedule" role="tab">🕘 上課時間</button>
+          <button class="subtab" data-sub="system" role="tab">⚙️ 系統設定</button>
+        </div>
         <div id="admin-users">
           <div class="row gap filters">
             <input id="a-search" type="search" placeholder="搜尋…">
@@ -335,6 +368,33 @@
           <div class="row gap">
             <button id="btn-sch-save" class="btn primary">儲存（全校套用）</button>
             <span id="sch-status" class="muted small"></span>
+          </div>
+        </div>
+        <div id="admin-system" class="form" hidden>
+          <p class="muted small">全校共用：儲存後，所有老師電腦上的程式名稱與圖示會在下次檢查訊息時（約 20 秒內）一起更新，包含左上角、視窗標題、工作列與右下角圖示。</p>
+          <label class="field">
+            <span>程式名稱 <span class="muted small">— 最多 20 個字；留白＝「校園訊息通知」</span></span>
+            <input id="sys-title" maxlength="20" placeholder="校園訊息通知">
+          </label>
+          <div class="field">
+            <span>程式圖示 <span class="muted small">— 建議用正方形、圖案簡單的 PNG 圖；會自動縮成 64×64</span></span>
+            <div class="row gap logo-row">
+              <div class="logo-preview"><img id="sys-logo-img" alt="" hidden><span id="sys-logo-none">📢</span></div>
+              <div class="logo-preview small"><img id="sys-logo-img16" alt="" hidden><span id="sys-logo-none16">📢</span></div>
+              <button id="btn-sys-logo" class="btn small">🖼 選擇圖片…</button>
+              <button id="btn-sys-logo-clear" class="btn small ghost">使用內建圖示</button>
+              <input id="sys-logo-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" hidden>
+            </div>
+            <span class="muted small">左邊是大圖，右邊是右下角系統匣的實際大小，請確認小圖也看得清楚。</span>
+          </div>
+          <div class="field">
+            <span>預覽（左上角）</span>
+            <div class="brand-preview"><img id="sys-prev-logo" alt="" hidden><span id="sys-prev-title"></span></div>
+          </div>
+          <div class="row gap">
+            <button id="btn-sys-save" class="btn primary">儲存（全校套用）</button>
+            <button id="btn-sys-reset" class="btn ghost">全部還原預設</button>
+            <span id="sys-status" class="muted small"></span>
           </div>
         </div>
       </div>

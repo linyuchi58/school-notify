@@ -6,7 +6,7 @@ const { Auth, AuthError } = require('./auth');
 const { Api } = require('./api');
 const { Store, isQuiet, isExpired } = require('./store');
 const { builtinTemplates, builtinWordTabs } = require('./templates');
-const { Updater } = require('./updater');
+const { Updater, cmpVersion } = require('./updater');
 
 const ASSETS = path.join(__dirname, '..', 'assets');
 const RENDERER = path.join(__dirname, 'renderer');
@@ -86,7 +86,8 @@ function snapshot() {
     templates: d.templates,
     lists: d.lists,
     wordTabs: d.wordTabs,
-    appVersion: app.getVersion()
+    appVersion: app.getVersion(),
+    newVersion: newerVersion()
   };
 }
 
@@ -101,6 +102,7 @@ function broadcast() {
     if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('state', snap);
     updateTray();
   }
+  applyBranding();
   updateFlasher();
   updateTaskbar();
 }
@@ -149,8 +151,11 @@ async function flushAcks() {
   const ids = Object.keys(pending).filter((id) => store.data.messages[id]).slice(0, 200);
   for (const id of Object.keys(pending)) if (!store.data.messages[id]) delete pending[id];
   if (!ids.length) return;
+  // 有點回覆按鈕的，一起送出選了什麼
+  const answers = {};
+  ids.forEach((id) => { const s = store.data.state[id]; if (s && s.answer) answers[id] = s.answer; });
   try {
-    await api.call('ack', { ids });
+    await api.call('ack', { ids, answers });
     ids.forEach((id) => delete pending[id]);
     store.save();
   } catch (e) {
@@ -295,14 +300,14 @@ function updateTaskbar() {
     }
     if (n !== lastBadge) {
       mainWin.setOverlayIcon(badgeIcon(n), `未讀 ${n} 則`);
-      mainWin.setTitle(`（${n} 則未讀）校園訊息通知`);
+      mainWin.setTitle(`（${n} 則未讀）${appTitle()}`);
       lastBadge = n;
     }
     // 有新的未讀，或每 5 分鐘：讓工作列按鈕閃動幾秒
     if (!mainWin.isFocused() && (n > lastUnread || Date.now() - lastFlashAt > FLASH_EVERY_MS)) flashTaskbar();
   } else if (lastBadge !== 0) {
     mainWin.setOverlayIcon(null, '');
-    mainWin.setTitle('校園訊息通知');
+    mainWin.setTitle(appTitle());
     mainWin.flashFrame(false);
     lastBadge = 0;
     if (taskbarForced && trayEnabled() && mainWin.isMinimized()) mainWin.hide();
@@ -353,12 +358,67 @@ function badgeIcon(n) {
   return nativeImage.createFromBitmap(buf, { width: S, height: S, scaleFactor: 2 });
 }
 
-/* ───────────────────────── 系統匣 ───────────────────────── */
+/* ───────────────────────── 程式名稱與圖示（管理者在「系統設定」自訂，全校同步） ───────────────────────── */
 
-function trayIcon(unread) {
-  const img = nativeImage.createFromPath(path.join(ASSETS, unread ? 'tray-unread.png' : 'tray.png'));
-  return img.resize({ width: 16, height: 16 });
+const DEFAULT_TITLE = '校園訊息通知';
+function appTitle() {
+  const c = (store && store.data.serverConfig) || {};
+  return String(c.appTitle || '').trim() || DEFAULT_TITLE;
 }
+let brandLogoKey = null, brandLogoImg = null;
+/** 自訂圖示（nativeImage）；沒有設定或圖壞掉時回傳 null */
+function brandLogo() {
+  const c = (store && store.data.serverConfig) || {};
+  const url = String(c.appLogo || '');
+  if (url !== brandLogoKey) {
+    brandLogoKey = url;
+    brandLogoImg = null;
+    if (url) {
+      try { const img = nativeImage.createFromDataURL(url); if (!img.isEmpty()) brandLogoImg = img; } catch { /* 用預設圖示 */ }
+    }
+  }
+  return brandLogoImg;
+}
+/** 系統匣圖示：自訂圖示（有未讀時右下角加紅點），沒有就用內建的 */
+function trayIcon(unread) {
+  const logo = brandLogo();
+  if (!logo) {
+    const img = nativeImage.createFromPath(path.join(ASSETS, unread ? 'tray-unread.png' : 'tray.png'));
+    return img.resize({ width: 16, height: 16 });
+  }
+  const S = 32;
+  const buf = Buffer.from(logo.resize({ width: S, height: S, quality: 'best' }).toBitmap());
+  if (unread && buf.length >= S * S * 4) {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const d = Math.hypot(x - 24.5, y - 24.5);
+      if (d > 8) continue;
+      const i = (y * S + x) * 4;
+      const [r, g, b] = d > 6.3 ? [255, 255, 255] : [229, 57, 53];
+      buf[i] = b; buf[i + 1] = g; buf[i + 2] = r; buf[i + 3] = 255;   // BGRA
+    }
+  }
+  return nativeImage.createFromBitmap(buf, { width: S, height: S, scaleFactor: 2 });
+}
+/** 名稱或圖示改了：視窗標題、工作列圖示、系統匣一起更新 */
+let lastBrandApplied = '';
+function applyBranding() {
+  const key = appTitle() + '|' + brandLogoKey + '|' + ((store && store.data.serverConfig && store.data.serverConfig.appLogo) || '').length;
+  if (key === lastBrandApplied) return;
+  lastBrandApplied = key;
+  const logo = brandLogo();
+  const icon = logo ? logo.resize({ width: 64, height: 64, quality: 'best' }) : nativeImage.createFromPath(path.join(ASSETS, 'icon.png'));
+  for (const w of [mainWin, updateWin]) if (w && !w.isDestroyed()) w.setIcon(icon);
+  lastBadge = -1;   // 讓工作列標題重新套用新名稱
+  if (mainWin && !mainWin.isDestroyed() && !(store && store.unreadIds().length)) mainWin.setTitle(appTitle());
+}
+
+/** 有比目前更新的版本時回傳版本號（左下角版本號會閃爍） */
+function newerVersion() {
+  const v = updater && updater.latest && updater.latest.version;
+  return v && cmpVersion(v, app.getVersion()) > 0 ? v : '';
+}
+
+/* ───────────────────────── 系統匣 ───────────────────────── */
 
 function createTray() {
   tray = new Tray(trayIcon(false));
@@ -386,7 +446,7 @@ function updateTray() {
   if (!tray || tray.isDestroyed()) return;
   const n = store ? store.unreadIds().length : 0;
   tray.setImage(trayIcon(n > 0));
-  tray.setToolTip(n ? `校園訊息通知 — 未讀 ${n} 則` : '校園訊息通知');
+  tray.setToolTip(n ? `${appTitle()} — 未讀 ${n} 則` : appTitle());
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '開啟訊息中心', click: openMain },
     { label: '全部標為已讀', enabled: n > 0, click: () => { store.markAllRead(); hidePopup(); broadcast(); } },
@@ -407,11 +467,14 @@ function createMain() {
     minWidth: 720,
     minHeight: 500,
     show: false,
-    title: '校園訊息通知',
-    icon: path.join(ASSETS, 'icon.png'),
+    title: appTitle(),
+    icon: brandLogo() ? brandLogo().resize({ width: 64, height: 64, quality: 'best' }) : path.join(ASSETS, 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: { preload: PRELOAD, contextIsolation: true, sandbox: true }
   });
+  lastBrandApplied = '';
+  // 視窗標題由主程式管理（含「（N 則未讀）」），不要被網頁的 <title> 蓋掉
+  mainWin.on('page-title-updated', (e) => e.preventDefault());
   mainWin.loadFile(path.join(RENDERER, 'index.html'));
   mainWin.on('close', (e) => {
     if (quitting || !store) return; // 結束中，或沒有設定檔時，直接關閉
@@ -543,6 +606,10 @@ function showPopup(withSound) {
 
   // 即時通知：放大卡片（大字）、放在螢幕正中央；其他訊息：右下角
   popupUrgent = msg.priority === 'urgent';
+  // 選項調查的選項多時，卡片加高（一列兩個選項）
+  const r = msg.reply || {};
+  const n = r.type === 'poll' && Array.isArray(r.options) ? r.options.length : 0;
+  popupExtraH = n > 2 ? Math.min(4, Math.ceil(n / 2) - 1) * 42 : 0;
   const urgent = popupUrgent;
   fixPopupBounds(true);
 
@@ -559,9 +626,10 @@ function showPopup(withSound) {
 
 /** 卡片的大小與位置：即時通知在正中央（最大 720×520），其他在右下角 456×318 */
 let popupUrgent = false;
+let popupExtraH = 0;
 function popupWantBounds() {
   const wa = screen.getPrimaryDisplay().workArea;
-  const [w, h] = popupUrgent ? [Math.min(720, wa.width - 40), Math.min(520, wa.height - 40)] : [456, 318];
+  const [w, h] = popupUrgent ? [Math.min(720, wa.width - 40), Math.min(520 + popupExtraH, wa.height - 40)] : [456, Math.min(360 + popupExtraH, wa.height - 40)];
   return popupUrgent
     ? { x: wa.x + Math.round((wa.width - w) / 2), y: wa.y + Math.round((wa.height - h) / 2), width: w, height: h }
     : { x: wa.x + wa.width - w - 4, y: wa.y + wa.height - h - 4, width: w, height: h };
@@ -718,6 +786,7 @@ function registerIpc() {
   handle('poll:now', () => pollOnce(true));
 
   handle('msg:read', (id) => { store.markRead(id); showPopup(false); broadcast(); });
+  handle('msg:answer', (id, answer) => { store.answer(id, answer); showPopup(false); broadcast(); pollOnce(); });
   handle('msg:readAll', () => { store.markAllRead(); hidePopup(); broadcast(); });
   handle('msg:delete', (id) => { store.delete(id); showPopup(false); broadcast(); });
   handle('msg:restore', (id) => { store.restore(id); broadcast(); });
@@ -744,7 +813,9 @@ function registerIpc() {
     }
     const res = await api.call('send', {
       text: payload.text, targetType: payload.targetType, targets: payload.targets, priority: payload.priority, fileIds,
-      expiresAt: Number(payload.expiresAt) || 0
+      expiresAt: Number(payload.expiresAt) || 0,
+      reply: payload.reply || { type: 'ack' },
+      sendAt: Number(payload.sendAt) || 0
     });
     tokens.forEach((t) => pickedFiles.delete(t));
     pollOnce(true);
@@ -909,6 +980,13 @@ function registerIpc() {
   });
   handle('admin:users', async () => (await api.call('adminListUsers')).users);
   handle('admin:updateUser', async (user) => { await api.call('adminUpdateUser', { user }); });
+  handle('admin:deleteUser', async (email) => {
+    try { await api.call('adminDeleteUser', { email }); } catch (e) { throw backendTooOld(e, 'v0.16.0'); }
+  });
+  handle('admin:setBranding', async (branding) => {
+    try { await api.call('setBranding', { branding }); } catch (e) { throw backendTooOld(e, 'v0.16.0'); }
+    await pollOnce(true);
+  });
   handle('admin:messages', async () => (await api.call('adminMessages')).messages);
   handle('msg:mySent', async () => (await api.call('mySent')).messages);
   handle('msg:ackStatus', async (id) => {
@@ -1059,6 +1137,9 @@ function applyAutoStart() {
 function setupAutoUpdate() {
   // 不再背景自動下載安裝；改為有新版時跳出「更新提醒」視窗，引導使用者先關閉程式再安裝
   updater = new Updater({ getStore: () => store, show: showUpdateWindow });
+  // 每次檢查完都更新畫面：左下角版本號有新版時會閃爍
+  const check = updater.check.bind(updater);
+  updater.check = async (manual) => { try { return await check(manual); } finally { broadcast(); } };
   updater.start();
 }
 
@@ -1080,7 +1161,7 @@ function showUpdateWindow(info) {
     resizable: true,
     minimizable: true,
     maximizable: false,
-    title: '校園訊息通知 — 有新版本',
+    title: `${appTitle()} — 有新版本`,
     icon: path.join(ASSETS, 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: { preload: PRELOAD, contextIsolation: true, sandbox: true }

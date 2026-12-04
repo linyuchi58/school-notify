@@ -1,6 +1,6 @@
 # 交接狀態
 
-最後更新：2026-12-04　目前版本：v0.15.7（v0.15.6、v0.15.7 尚未發佈）。✔ v0.15.5 已於 2026-12-04 14:49 發佈到 GitHub Releases。v0.15.2 已發佈到 GitHub Releases；v0.15.3 已 commit／tag 但安裝檔與 Release 沒做出來（原因不明）；v0.15.4 發佈時 git push 被誤判失敗（沒有 Release）；v0.15.5 待發佈。⚠ v0.15.2 修正「黃色大畫面蓋住整個螢幕」，請盡快發佈。v0.10.0 已有 tag 與安裝檔，請到 GitHub Releases 確認是否已發佈
+最後更新：2026-12-04　目前版本：v0.17.0（v0.16.0、v0.17.0 未發佈；後台 Code.gs 需要更新）。v0.15.7 已於 15:24 發佈。✔ v0.15.5 已於 2026-12-04 14:49 發佈到 GitHub Releases。v0.15.2 已發佈到 GitHub Releases；v0.15.3 已 commit／tag 但安裝檔與 Release 沒做出來（原因不明）；v0.15.4 發佈時 git push 被誤判失敗（沒有 Release）；v0.15.5 待發佈。⚠ v0.15.2 修正「黃色大畫面蓋住整個螢幕」，請盡快發佈。v0.10.0 已有 tag 與安裝檔，請到 GitHub Releases 確認是否已發佈
 
 ## 專案概要
 「校園飛鴿」= 校園訊息通知桌面程式（Electron），後台是 Google Apps Script 搭配 Google 試算表。
@@ -26,6 +26,8 @@
 - v0.7.0 新版本檢查與更新提醒視窗（後台 Config 或 GitHub Releases；引導先從系統匣結束程式再安裝）
 - v0.7.1 「發佈新版.cmd」一鍵發佈到 GitHub Releases（publish.ps1）
 - v0.7.2 中文下載頁 docs/index.html（GitHub Pages：https://linyuchi58.github.io/school-notify/）
+- v0.17.0 回覆按鈕（知道囉／馬上到／下課後處理；要／不要／電話討論）、選項調查模式、我發送的回覆統計與依選項名單、預約發送（可取消）。瀏覽器模擬與後台模擬試算表測試通過，尚未在 Windows 實測
+- v0.16.0 刪除使用者、管理頁分頁（含新的「系統設定」：自訂程式名稱與圖示，全校同步）、訊息框常用符號列、左下角版本號（有新版閃爍）與開發者署名。已在瀏覽器模擬確認畫面；系統匣自訂圖示與紅點尚未在 Windows 實測
 - v0.15.7 修正有未讀時每 10 秒出現視窗縮小動畫（updateTaskbar 排除已縮小的視窗）
 - v0.15.6 下載頁每次都向 GitHub 查最新版（原本記住 1 小時）
 - v0.15.5 改由 publish.ps1 的 Start-Transcript 記錄 publish-log.txt（v0.15.4 的 Tee-Object 寫法會讓 git push 被當成錯誤）
@@ -53,7 +55,11 @@
 - [ ] 盡快發佈 v0.15.2（黃色大畫面問題）；確認原因：何時發生（上課時段、螢幕休眠醒來後？）、哪幾台電腦、Windows 縮放比例
 - [ ] 實際測試 v0.15.3：登出後按登入，關掉瀏覽器分頁 → 按「取消，重新登入」→ 再登入成功
 - [x] v0.15.5 已發佈
-- [ ] 發佈 v0.15.7（雙擊「發佈新版.cmd」，會一起上傳 v0.15.6 的下載頁修改）
+- [x] v0.15.7 已發佈
+- [ ] 把 gas/Code.gs 貼到 Apps Script 並「部署 → 管理部署 → 編輯 → 新版本」（v0.16.0 的刪除使用者、系統設定需要）
+- [ ] 測試 v0.16.0 後發佈
+- [x] 使用者選了 A（快速回覆／選項調查）與 D（預約發送；不要定時提醒）→ v0.17.0 完成
+- [ ] 其他候選（未決定）：B 依班級找導師、C 空堂老師、E 防災回報、F 每日早晨摘要
 - [x] v0.15.2 已發佈（含黃色大畫面修正）：測試後雙擊「發佈新版.cmd」（下載頁的智慧型應用程式控制說明也要 push 後才會出現在網頁上）
 - [ ] 實際測試 v0.14.0：發送頁「指定人員」名單排列與勾選、「立即更新名單」；常用詞點選、選取【】後點詞取代、新增／整頁編輯／刪除頁籤、還原內建詞
 - [ ] 實際測試 v0.13.0：後台執行 setup 後，到試算表 Messages 確認只剩 3 天內的訊息；AuditLog 會有一筆 cleanupMessages 紀錄
@@ -72,6 +78,10 @@
 - [ ] 下次改程式：先把 VERSION 與 app/package.json 加一號，再雙擊「發佈新版.cmd」
 
 ## 已知問題／注意事項
+- 回覆：store.state[id].answer 記本機選的回覆，pendingAcks 有它就會連同 answers 送出；預設類型（ack）點卡片看過＝已讀但沒有 answer（統計顯示「看過，沒有點選」）。
+- 預約發送：createdAt＝預約時間；後台 poll_ 不回傳 createdAt 在未來的訊息；checkScheduledDue_ 用 nextDue 在時間到時 bumpVersion_。取消預約＝forceDelete。
+- 自訂圖示存在 Config 的 appLogo（data URL，上限 40000 字）；nativeImage 只支援 PNG／JPEG，所以桌面端只會上傳這兩種。
+- 主視窗標題由 main.js 管理（page-title-updated 已攔下），網頁的 document.title 只影響開發者工具。
 - 不要用 *>&1 重新導向執行 publish.ps1：git push 會把正常訊息寫到錯誤輸出，在 $ErrorActionPreference='Stop' 下會被當成錯誤中斷。
 - 左上角小圖示（flasherWin）曾被 Windows 撐成整個螢幕；main.js 的 fixFlasherBounds 鎖定 44×44，fixPopupBounds 鎖定卡片大小。不要移除這些保護。真正觸發原因尚未確認（推測與螢幕休眠醒來或縮放比例改變有關）。
 - 安裝時自動關閉舊版靠 app/build/installer.nsh 的 customCheckAppRunning（taskkill /F /T /IM 校園訊息通知.exe；不可使用 ${GetProcessInfo} 或 $pid，自訂巨集時 electron-builder 不會載入它們）；強制關閉時最後 0.3 秒內的設定變更可能沒存到。

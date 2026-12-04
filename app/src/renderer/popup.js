@@ -1,4 +1,4 @@
-/* global Announcer, el, avatar, extChip, linkify, fmtTime, fullTime, targetLabel, PRIORITY, SNOOZE_STEPS, snoozeLabel, beep, fmtDeadline */
+/* global replyInfo, replyLabel, Announcer, el, avatar, extChip, linkify, fmtTime, fullTime, targetLabel, PRIORITY, SNOOZE_STEPS, snoozeLabel, beep, fmtDeadline */
 const $ = (s) => document.querySelector(s);
 let current = null;
 const announced = new Set();   // 已播報過的即時通知，避免重複播放
@@ -49,6 +49,7 @@ window.api.onPopup(({ msg, more, sound, announce }) => {
   $('#sub').title = fullTime(msg.createdAt);
 
   $('#text').replaceChildren(linkify(msg.text || '（只有附件）'));
+  renderReplies(msg);
   $('#text').scrollTop = 0;
   const files = msg.files || [];
   $('#att').hidden = !files.length;
@@ -96,7 +97,26 @@ async function openAtt(msg, f, btn) {
   btn.textContent = old;
 }
 
-$('#btn-ok').addEventListener('click', () => { announcer.stop(); if (current) window.api.markRead(current.id); });
+/** 回覆按鈕：預設「知道囉／馬上到／下課後處理」，或「要／不要／電話討論」，或選項調查的各個選項 */
+function renderReplies(msg) {
+  const info = replyInfo(msg);
+  const chosen = msg.state && msg.state.answer;
+  const box = $('#replies');
+  box.className = 'replies' + (info.type === 'poll' ? ' poll' : '');
+  const nodes = info.options.map((opt, i) => el('button', {
+    class: 'b-reply' + (i === 0 && info.type === 'ack' ? ' main' : '') + (chosen === opt ? ' chosen' : ''),
+    title: info.type === 'ack' && i === 0 ? '標為已讀，讓發送者知道你已看到（Enter）' : `回覆「${opt}」`,
+    onclick: () => answer(opt)
+  }, replyLabel(info, opt, i)));
+  if (info.type === 'poll') nodes.unshift(el('div', { class: 'r-hint' }, '📊 請選一項回覆（之後可以在訊息中心更改）'));
+  box.replaceChildren(...nodes);
+}
+
+function answer(opt) {
+  announcer.stop();
+  if (current) window.api.answer(current.id, opt);
+}
+
 $('#btn-open').addEventListener('click', () => {
   announcer.stop();
   if (current) window.api.markRead(current.id);
@@ -121,6 +141,7 @@ $('#btn-snooze').addEventListener('click', () => {
   window.api.remind(current.id, at);
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && current) { announcer.stop(); window.api.markRead(current.id); }
+  // Enter：預設類型等於按「知道囉」；要不要、調查類一定要自己選
+  if (e.key === 'Enter' && current && replyInfo(current).type === 'ack') answer('知道囉');
   if (e.key === 'Escape') { announcer.stop(); window.api.closePopup(); }
 });

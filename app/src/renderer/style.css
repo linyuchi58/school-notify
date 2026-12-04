@@ -373,3 +373,88 @@ button.file-chip:disabled { opacity: .6; cursor: wait; }
 .msg.expired:hover { opacity: .85; }
 .sch-no { min-width: 48px; font-weight: 600; color: #4b5563; }
 #admin-schedule .warn { color: #b45309; margin: 6px 0; }
+
+/* ───── v0.16.0：自訂名稱與圖示、版本號、管理頁分頁、常用符號 ───── */
+.brand { display: flex; align-items: center; gap: 8px; }
+.brand img { width: 26px; height: 26px; object-fit: contain; border-radius: 5px; flex-shrink: 0; }
+.brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.center-card .logo img { width: 64px; height: 64px; object-fit: contain; }
+
+.foot-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 8px; }
+.foot-row .quit-link { margin-top: 0; white-space: nowrap; }
+.ver-link { background: none; border: none; padding: 0; color: #6f8197; font-size: 11.5px; cursor: pointer; font-family: inherit; white-space: nowrap; }
+.ver-link:hover { color: #cfe0f5; text-decoration: underline; }
+.ver-link.has-new { color: #ffd54f; font-weight: 700; animation: verBlink 1.2s ease-in-out infinite; }
+@keyframes verBlink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+.credit { margin-top: 6px; color: #4d5d70; font-size: 10.5px; letter-spacing: .3px; }
+
+.subtabs { display: flex; gap: 2px; border-bottom: 2px solid var(--line); margin: -4px 0 16px; flex-wrap: wrap; }
+.subtab {
+  background: transparent; border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0;
+  padding: 8px 16px; margin-bottom: -2px; font-size: 14.5px; color: var(--muted); cursor: pointer; font-family: inherit;
+}
+.subtab:hover { color: var(--text); background: #eef2f7; }
+.subtab.active { color: var(--primary); font-weight: 700; background: var(--panel); border-color: var(--line); border-bottom: 2px solid var(--panel); }
+
+.danger-text { color: #c62828; }
+.danger-text:hover { background: #fdecea; border-color: #f5c2bd; }
+
+.sym-bar { display: flex; flex-wrap: wrap; gap: 3px; margin: -6px 0 12px; padding: 5px 6px; background: #f3f5f8; border: 1px solid var(--line); border-radius: 6px; }
+.sym {
+  min-width: 28px; height: 26px; padding: 0 5px; border: 1px solid transparent; border-radius: 4px; background: transparent;
+  font-size: 15px; line-height: 1; cursor: pointer; font-family: inherit; color: var(--text);
+}
+.sym:hover { background: #fff; border-color: #c9d6e6; }
+
+.logo-row { align-items: center; }
+.logo-preview { width: 72px; height: 72px; border: 1px dashed #b9c3cf; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: #fff; font-size: 40px; }
+.logo-preview img { width: 64px; height: 64px; object-fit: contain; }
+.logo-preview.small { width: 28px; height: 28px; font-size: 13px; border-radius: 4px; background: #202733; }
+.logo-preview.small img { width: 16px; height: 16px; }
+.brand-preview { display: inline-flex; align-items: center; gap: 8px; background: #1b2430; color: #fff; font-weight: 700; font-size: 17px; padding: 10px 16px; border-radius: 8px; min-width: 200px; }
+.brand-preview img { width: 26px; height: 26px; object-fit: contain; border-radius: 5px; }
+
+/* ───── v0.17.0：回覆按鈕、選項調查、預約發送 ───── */
+.mode-switch { display: inline-flex; background: #eef1f5; border-radius: 9px; padding: 3px; margin-bottom: 12px; gap: 2px; }
+.mode-btn { border: none; background: transparent; padding: 7px 18px; border-radius: 7px; font-size: 14.5px; cursor: pointer; color: var(--muted); font-family: inherit; }
+.mode-btn:hover { color: var(--text); }
+.mode-btn.on { background: #fff; color: var(--primary); font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+
+.reply-presets, .when-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.preset { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 6px 12px; cursor: pointer; font-size: 14px; }
+.preset:has(input:checked) { border-color: var(--primary); background: #eef5ff; }
+.preset input { margin: 0; }
+.when-row input[type=datetime-local] { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; font-family: inherit; font-size: 14px; }
+
+.poll-opts { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
+.poll-opt { display: flex; align-items: center; gap: 6px; }
+.poll-opt .po-n { width: 22px; text-align: center; font-size: 17px; color: var(--primary); }
+.poll-opt input { flex: 1; }
+
+/* 收件匣的回覆按鈕：同一色系，「知道囉」最大 */
+.reply-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 2px; }
+.reply-row.poll { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.reply-row .reply-hint { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
+.reply-btn {
+  border: 1.5px solid var(--primary); color: var(--primary); background: #eef5ff; border-radius: 8px;
+  padding: 5px 12px; font-weight: 700; font-size: 14px; cursor: pointer; font-family: inherit; text-align: left;
+}
+.reply-btn:hover { background: var(--primary); color: #fff; }
+.reply-btn.main { background: var(--primary); color: #fff; font-size: 15.5px; padding: 6px 22px; }
+.reply-btn.main:hover { filter: brightness(1.1); }
+.reply-btn.chosen { box-shadow: 0 0 0 3px rgba(29,111,216,.25); }
+.reply-row.done { gap: 10px; }
+.reply-done { color: #166534; background: #ecfdf3; border: 1px solid #bbf7d0; border-radius: 14px; padding: 2px 12px; font-size: 13.5px; font-weight: 700; }
+
+/* 我發送的：回覆統計與預約 */
+.reply-sum { margin: 8px 0 4px; padding: 8px 10px; background: #f7f9fc; border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; gap: 4px; }
+.rs-item { display: grid; grid-template-columns: minmax(90px, max-content) 1fr 54px; align-items: center; gap: 8px; font-size: 13.5px; }
+.rs-bar { height: 10px; background: #e6ebf2; border-radius: 5px; overflow: hidden; }
+.rs-bar i { display: block; height: 100%; background: var(--primary); border-radius: 5px; min-width: 0; }
+.rs-n { text-align: right; font-size: 13px; }
+.rs-foot { margin-top: 2px; }
+.sched-chip { background: #fff4e0; color: #9a5b00; border: 1px solid #f5d39a; border-radius: 10px; padding: 0 8px; font-size: 12.5px; font-weight: 700; }
+.sched-chip.done { background: #f3f4f6; color: #6b7280; border-color: #e5e7eb; font-weight: 400; }
+.msg.scheduled { border-style: dashed; opacity: .92; }
+.ack-cols.many { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.ack-col.seen .ack-head { color: #6b7280; }

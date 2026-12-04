@@ -13,9 +13,13 @@ var SHEET = { users: 'Users', messages: 'Messages', config: 'Config', audit: 'Au
 var USER_HEADERS = ['email', 'name', 'role', 'groups', 'status', 'createdAt', 'lastSeen', 'note', 'ext'];
 var MSG_HEADERS = ['id', 'createdAt', 'senderEmail', 'senderName', 'text', 'targetType', 'targets',
   'priority', 'forceDeleted', 'forceDeletedAt', 'forceDeletedBy', 'files', 'senderExt', 'nudgedAt',
-  'expiresAt', 'closedAt', 'closedBy'];
-// 「知道了」紀錄：哪一則、誰、幾點按的
-var ACK_HEADERS = ['msgId', 'email', 'time'];
+  'expiresAt', 'closedAt', 'closedBy', 'reply', 'postedAt'];
+// 「知道了」紀錄：哪一則、誰、幾點按的、選了哪個回覆（空白＝只是看過，沒有點回覆按鈕）
+var ACK_HEADERS = ['msgId', 'email', 'time', 'answer'];
+// 回覆按鈕：ack＝知道囉／馬上到／下課後處理（預設）；yesno＝要／不要／電話討論；poll＝自訂選項調查
+var REPLY_PRESETS = { ack: ['知道囉', '馬上到', '下課後處理'], yesno: ['要', '不要', '電話討論'] };
+var MAX_POLL_OPTIONS = 10;
+var MAX_SCHEDULE_MS = 30 * 86400000;   // 預約發送最多 30 天後
 var NUDGE_GAP_MS = 5 * 60000; // 同一則訊息「再提醒」至少間隔 5 分鐘
 var AUDIT_HEADERS = ['time', 'actor', 'action', 'detail'];
 var CONFIG_DEFAULTS = [
@@ -32,7 +36,9 @@ var CONFIG_DEFAULTS = [
   ['updateNotes', '', '新版提醒：這次更新的簡短說明（可空白）'],
   ['maxFiles', '3', '附件：一則訊息最多幾個檔案'],
   ['fileDays', '3', '附件：保留幾天（不會超過訊息保留天數），之後每天凌晨自動移到垃圾桶'],
-  ['schedule', '', '全校上課時間與放學時間（請在桌面程式「管理 → 上課時間」設定，不要手動修改）']
+  ['schedule', '', '全校上課時間與放學時間（請在桌面程式「管理 → 上課時間」設定，不要手動修改）'],
+  ['appTitle', '', '程式名稱（左上角與視窗標題），留白＝「校園訊息通知」（請在桌面程式「管理 → 系統設定」修改）'],
+  ['appLogo', '', '程式圖示（圖片資料，請在桌面程式「管理 → 系統設定」上傳，不要手動修改）']
 ];
 // 預設上課時間（管理者還沒設定時使用）；days：1=週一 … 5=週五
 var DEFAULT_SCHEDULE = {
@@ -152,10 +158,12 @@ function route_(req) {
     case 'directory':       requireRole_(user, ['admin', 'poster']); return { ok: true, users: directory_() };
     case 'adminListUsers':  requireRole_(user, ['admin']); return { ok: true, users: getUsers_(true).map(publicUser_) };
     case 'adminUpdateUser': requireRole_(user, ['admin']); return adminUpdateUser_(user, req.user);
+    case 'adminDeleteUser': requireRole_(user, ['admin']); return adminDeleteUser_(user, req.email);
+    case 'setBranding':     requireRole_(user, ['admin']); return setBranding_(user, req.branding);
     case 'adminMessages':   requireRole_(user, ['admin']); return { ok: true, messages: withAckCounts_(listMessages_(null, true)) };
     case 'forceDelete':     requireRole_(user, ['admin', 'poster']); return forceDelete_(user, req.id);
     case 'mySent':          requireRole_(user, ['admin', 'poster']); return { ok: true, messages: withAckCounts_(listMessages_(null, true).filter(function (m) { return m.senderEmail === user.email; })) };
-    case 'ack':             return ack_(user, req.ids);
+    case 'ack':             return ack_(user, req.ids, req.answers);
     case 'ackStatus':       requireRole_(user, ['admin', 'poster']); return ackStatus_(user, req.id);
     case 'nudge':           requireRole_(user, ['admin', 'poster']); return nudge_(user, req.id);
     case 'closeMsg':        requireRole_(user, ['admin', 'poster']); return closeMsg_(user, req.id);
@@ -318,9 +326,51 @@ function adminUpdateUser_(actor, input) {
   return { ok: true };
 }
 
+/** 從名單刪除使用者（整列刪除）。他若再登入，會重新出現在待審核（或依自動核准網域直接啟用）。 */
+function adminDeleteUser_(actor, email) {
+  email = String(email || '').toLowerCase().trim();
+  if (!email) throw new Error('缺少 email');
+  if (email === actor.email) throw new Error('不能刪除自己的帳號');
+  var admins = getConfig_('adminEmails').split(',').map(trim_).map(lower_);
+  if (admins.indexOf(email) >= 0) throw new Error('這是設定檔 adminEmails 裡的固定管理者，不能刪除');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var u = findUser_(getUsers_(true), email);
+    if (!u) throw new Error('找不到使用者（可能已被刪除）');
+    sheet_(SHEET.users).deleteRow(u.row);
+    CacheService.getScriptCache().remove('seen_' + email);
+    audit_(actor.email, 'deleteUser', email + ' ' + u.name);
+    clearCaches_();
+    bumpVersion_();
+  } finally {
+    lock.releaseLock();
+  }
+  return { ok: true };
+}
+
+/* ───────────────────────── 程式名稱與圖示（全校共用） ───────────────────────── */
+
+var MAX_LOGO_CHARS = 40000;   // 試算表一格最多 5 萬字；桌面端會先把圖縮成 64×64 PNG（通常 3～15 千字）
+
+function setBranding_(user, input) {
+  input = input || {};
+  var title = String(input.title || '').trim();
+  if (title.length > 20) throw new Error('程式名稱最多 20 個字');
+  var logo = String(input.logo || '');
+  if (logo && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/.test(logo)) throw new Error('圖示格式不正確');
+  if (logo.length > MAX_LOGO_CHARS) throw new Error('圖示檔太大，請換一張比較簡單的圖');
+  setConfig_('appTitle', title);
+  setConfig_('appLogo', logo);
+  audit_(user.email, 'setBranding', (title || '（預設名稱）') + (logo ? '＋自訂圖示' : ''));
+  bumpVersion_();
+  return { ok: true };
+}
+
 /* ───────────────────────── 訊息 ───────────────────────── */
 
 function poll_(user, req) {
+  checkScheduledDue_();   // 預約發送的時間到了：換版本號，讓大家重新同步
   var version = getVersion_();
   var base = { ok: true, version: version, user: publicUser_(user) };
   if (user.status !== 'active') return Object.assign(base, { changed: false, status: user.status });
@@ -331,18 +381,26 @@ function poll_(user, req) {
   var since = Date.now() - messageDays_() * 86400000;
   var visible = [];
   var forceDeletedIds = [];
+  var now = Date.now();
   all.forEach(function (m) {
     if (m.createdAt < since) return;
+    if (m.createdAt > now) return;   // 預約發送、還沒到時間
     if (m.forceDeleted) { forceDeletedIds.push(m.id); return; }
     if (canSee_(user, m)) visible.push(stripMsg_(m));
   });
   // 自己已按「知道了」的訊息（同一帳號在別台電腦按過，這台也視為已讀）
   var myAcks = [];
-  readAcks_().forEach(function (a) { if (a.email === user.email) myAcks.push(a.msgId); });
+  var myAnswers = {};
+  readAcks_().forEach(function (a) {
+    if (a.email !== user.email) return;
+    myAcks.push(a.msgId);
+    if (a.answer) myAnswers[a.msgId] = a.answer;
+  });
   return Object.assign(base, {
     changed: true,
     messages: visible,
     myAcks: myAcks,
+    myAnswers: myAnswers,
     forceDeletedIds: forceDeletedIds,
     config: clientConfig_()
   });
@@ -388,7 +446,9 @@ function readMessages_() {
       nudgedAt: r[13] instanceof Date ? r[13].getTime() : Number(r[13]) || 0,
       expiresAt: r[14] instanceof Date ? r[14].getTime() : Number(r[14]) || 0,
       closedAt: r[15] instanceof Date ? r[15].getTime() : Number(r[15]) || 0,
-      closedBy: String(r[16] || '')
+      closedBy: String(r[16] || ''),
+      reply: parseReply_(r[17]),
+      postedAt: r[18] instanceof Date ? r[18].getTime() : Number(r[18]) || 0
     });
   }
   try { cache.put('msgs_' + ver, JSON.stringify(list), 300); } catch (e) { /* 超過 100KB 就不快取 */ }
@@ -398,7 +458,67 @@ function readMessages_() {
 function stripMsg_(m) {
   return { id: m.id, createdAt: m.createdAt, senderEmail: m.senderEmail, senderName: m.senderName,
     text: m.text, targetType: m.targetType, targets: m.targets, priority: m.priority, files: m.files, senderExt: m.senderExt, nudgedAt: m.nudgedAt || 0,
-    expiresAt: m.expiresAt || 0, closedAt: m.closedAt || 0, closedBy: m.closedBy || '' };
+    expiresAt: m.expiresAt || 0, closedAt: m.closedAt || 0, closedBy: m.closedBy || '',
+    reply: m.reply, postedAt: m.postedAt || 0 };
+}
+
+/** 回覆設定：{ type: 'ack'|'yesno'|'poll', options: [...] }；舊訊息沒有設定＝ack */
+function parseReply_(v) {
+  var r = null;
+  if (v) { try { r = JSON.parse(String(v)); } catch (e) { r = null; } }
+  if (!r || !r.type || r.type === 'ack') return { type: 'ack', options: REPLY_PRESETS.ack };
+  if (r.type === 'yesno') return { type: 'yesno', options: REPLY_PRESETS.yesno };
+  return { type: 'poll', options: (Array.isArray(r.options) ? r.options : []).map(String) };
+}
+
+/** 檢查發送時送來的回覆設定 */
+function cleanReply_(input) {
+  var type = input && input.type;
+  if (type === 'yesno') return { type: 'yesno' };
+  if (type !== 'poll') return { type: 'ack' };
+  var seen = {};
+  var options = (Array.isArray(input.options) ? input.options : []).map(function (o) { return String(o).trim(); })
+    .filter(function (o) { if (!o || seen[o]) return false; seen[o] = true; return true; });
+  if (options.length < 2) throw new Error('選項調查至少要有 2 個選項');
+  if (options.length > MAX_POLL_OPTIONS) throw new Error('選項最多 ' + MAX_POLL_OPTIONS + ' 個');
+  options.forEach(function (o) { if (o.length > 40) throw new Error('每個選項最多 40 個字：' + o.slice(0, 10) + '…'); });
+  return { type: 'poll', options: options };
+}
+
+/* ───────── 預約發送：時間到時換版本號，讓各電腦重新同步而收到訊息 ───────── */
+
+function nextDue_() {
+  var cache = CacheService.getScriptCache();
+  var v = cache.get('nextDue');
+  if (v == null) {
+    v = PropertiesService.getScriptProperties().getProperty('nextDue') || '0';
+    cache.put('nextDue', v, 21600);
+  }
+  return Number(v) || 0;
+}
+
+function setNextDue_(t) {
+  var v = String(t || 0);
+  PropertiesService.getScriptProperties().setProperty('nextDue', v);
+  CacheService.getScriptCache().put('nextDue', v, 21600);
+}
+
+/** 從訊息表找出最近一則「還沒到時間」的預約訊息 */
+function recomputeNextDue_() {
+  var now = Date.now();
+  var next = 0;
+  readMessages_().forEach(function (m) {
+    if (m.forceDeleted || m.createdAt <= now) return;
+    if (!next || m.createdAt < next) next = m.createdAt;
+  });
+  setNextDue_(next);
+}
+
+function checkScheduledDue_() {
+  var due = nextDue_();
+  if (!due || Date.now() < due) return;
+  bumpVersion_();
+  recomputeNextDue_();
 }
 
 function parseFiles_(v) {
@@ -429,10 +549,19 @@ function send_(user, req) {
   if (targetType !== 'all' && !targets.length) throw new Error('請選擇接收對象');
   var priority = ['normal', 'important', 'urgent'].indexOf(req.priority) >= 0 ? req.priority : 'normal';
   if (priority === 'urgent' && user.role !== 'admin') throw new Error('只有管理者可以發送「即時通知」');
+  var reply = cleanReply_(req.reply);
+  if (reply.type === 'poll' && !text) throw new Error('請輸入調查的標題說明');
+  // 預約發送：sendAt 在 1 分鐘以後才算預約；訊息的時間（createdAt）就是預約的時間
+  var now = Date.now();
+  var sendAt = Number(req.sendAt) || 0;
+  var scheduled = sendAt > now + 60000;
+  if (sendAt && !scheduled && sendAt < now - 60000) throw new Error('預約時間已經過了，請重新選擇');
+  if (scheduled && sendAt > now + MAX_SCHEDULE_MS) throw new Error('預約時間最多 30 天後');
+  var base = scheduled ? sendAt : now;
   var expiresAt = Number(req.expiresAt) || 0;
   if (expiresAt) {
-    if (expiresAt <= Date.now()) throw new Error('截止時間已經過了，請重新選擇「通知有效到」');
-    if (expiresAt > Date.now() + MAX_EXPIRE_MS) throw new Error('截止時間太遠，請重新選擇');
+    if (expiresAt <= base) throw new Error(scheduled ? '截止時間要晚於預約發送的時間' : '截止時間已經過了，請重新選擇「通知有效到」');
+    if (expiresAt > base + MAX_EXPIRE_MS) throw new Error('截止時間太遠，請重新選擇');
   }
 
   var id = Utilities.getUuid();
@@ -440,14 +569,19 @@ function send_(user, req) {
   lock.waitLock(10000);
   try {
     var msh = sheet_(SHEET.messages);
-    if (expiresAt) addMissingHeaders_(msh, MSG_HEADERS);
-    msh.appendRow([id, new Date(), user.email, user.name, text, targetType,
+    addMissingHeaders_(msh, MSG_HEADERS);
+    msh.appendRow([id, new Date(base), user.email, user.name, text, targetType,
       targets.join(','), priority, false, '', '', files.length ? JSON.stringify(files) : '', user.ext || '',
-      '', expiresAt ? new Date(expiresAt) : '', '', '']);
+      '', expiresAt ? new Date(expiresAt) : '', '', '', reply.type === 'ack' ? '' : JSON.stringify(reply), new Date(now)]);
     files.forEach(function (f) { markFileSent_(f.id, id); });
-    audit_(user.email, 'send', id + ' → ' + targetType + ':' + targets.join(',') +
-      (files.length ? '（附件 ' + files.length + ' 個）' : ''));
+    audit_(user.email, scheduled ? 'schedule' : 'send', id + ' → ' + targetType + ':' + targets.join(',') +
+      (files.length ? '（附件 ' + files.length + ' 個）' : '') + (reply.type !== 'ack' ? '（回覆：' + reply.type + '）' : '') +
+      (scheduled ? '（預約 ' + Utilities.formatDate(new Date(sendAt), 'Asia/Taipei', 'MM/dd HH:mm') + '）' : ''));
     bumpVersion_();
+    if (scheduled) {
+      var due = nextDue_();
+      if (!due || due <= now || sendAt < due) setNextDue_(sendAt);
+    }
   } finally {
     lock.releaseLock();
   }
@@ -500,7 +634,8 @@ function readAcks_() {
   for (var i = 1; i < values.length; i++) {
     var r = values[i];
     if (!r[0] || !r[1]) continue;
-    list.push({ msgId: String(r[0]), email: String(r[1]).toLowerCase(), time: r[2] instanceof Date ? r[2].getTime() : Number(r[2]) || 0 });
+    list.push({ msgId: String(r[0]), email: String(r[1]).toLowerCase(), time: r[2] instanceof Date ? r[2].getTime() : Number(r[2]) || 0,
+      answer: String(r[3] || '') });
   }
   try { cache.put('acks', JSON.stringify(list), 600); } catch (e) { /* 太大就不快取 */ }
   return list;
@@ -523,9 +658,10 @@ function recipients_(m) {
   });
 }
 
-/** 桌面端回報：使用者按了「知道了」（ids 為訊息 id 陣列） */
-function ack_(user, ids) {
+/** 桌面端回報：使用者看過／點了回覆按鈕（ids 為訊息 id 陣列；answers 為 id → 選的回覆，可以更改） */
+function ack_(user, ids, answers) {
   ids = (Array.isArray(ids) ? ids : []).map(String).slice(0, 200);
+  answers = answers && typeof answers === 'object' ? answers : {};
   if (!ids.length) return { ok: true, saved: 0 };
   var byId = {};
   readMessages_().forEach(function (m) { byId[m.id] = m; });
@@ -533,22 +669,38 @@ function ack_(user, ids) {
   lock.waitLock(10000);
   try {
     CacheService.getScriptCache().remove('acks');
+    var sh = ackSheet_();
+    addMissingHeaders_(sh, ACK_HEADERS);
     var done = {};
-    readAcks_().forEach(function (a) { if (a.email === user.email) done[a.msgId] = true; });
+    readAcks_().forEach(function (a) { if (a.email === user.email) done[a.msgId] = a.answer || ''; });
     var now = new Date();
     var rows = [];
+    var changes = {};   // 已經回報過、這次換了回覆
     ids.forEach(function (id) {
       var m = byId[id];
-      if (!m || done[id] || m.senderEmail === user.email || !canSee_(user, m)) return;
-      done[id] = true;
-      rows.push([id, user.email, now]);
+      if (!m || m.senderEmail === user.email || !canSee_(user, m)) return;
+      var ans = String(answers[id] || '');
+      if (ans && m.reply.options.indexOf(ans) < 0) ans = '';   // 不是這則訊息的選項就不記
+      if (done.hasOwnProperty(id)) {
+        if (ans && ans !== done[id]) changes[id] = ans;
+        return;
+      }
+      done[id] = ans;
+      rows.push([id, user.email, now, ans]);
     });
-    if (rows.length) {
-      var sh = ackSheet_();
-      sh.getRange(sh.getLastRow() + 1, 1, rows.length, 3).setValues(rows);
-      CacheService.getScriptCache().remove('acks');
+    if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, 4).setValues(rows);
+    var changed = Object.keys(changes);
+    if (changed.length) {
+      var values = sh.getDataRange().getValues();
+      for (var i = 1; i < values.length; i++) {
+        var mid = String(values[i][0]);
+        if (changes.hasOwnProperty(mid) && String(values[i][1]).toLowerCase() === user.email) {
+          sh.getRange(i + 1, 3, 1, 2).setValues([[now, changes[mid]]]);
+        }
+      }
     }
-    return { ok: true, saved: rows.length };
+    if (rows.length || changed.length) CacheService.getScriptCache().remove('acks');
+    return { ok: true, saved: rows.length, changed: changed.length };
   } finally {
     lock.releaseLock();
   }
@@ -557,14 +709,32 @@ function ack_(user, ids) {
 /** 訊息清單加上「已知道 N／總數」 */
 function withAckCounts_(list) {
   var map = ackMap_();
+  var ansMap = answerMap_();
   return list.map(function (m) {
     if (m.forceDeleted) return m;
     var acked = map[m.id] || {};
     var total = {};
     recipients_(m).forEach(function (u) { total[u.email] = true; });
     Object.keys(acked).forEach(function (e) { total[e] = true; });
-    return Object.assign({}, m, { ack: { acked: Object.keys(acked).length, total: Object.keys(total).length } });
+    var counts = {};
+    var answered = 0;
+    Object.keys(acked).forEach(function (e) {
+      var a = ansMap[m.id] && ansMap[m.id][e];
+      if (a) { counts[a] = (counts[a] || 0) + 1; answered++; }
+    });
+    return Object.assign({}, m, { ack: { acked: Object.keys(acked).length, total: Object.keys(total).length, answered: answered, counts: counts } });
   });
+}
+
+/** msgId → { email: answer } */
+function answerMap_() {
+  var map = {};
+  readAcks_().forEach(function (a) {
+    if (!a.answer) return;
+    if (!map[a.msgId]) map[a.msgId] = {};
+    map[a.msgId][a.email] = a.answer;
+  });
+  return map;
 }
 
 function findMessage_(id) {
@@ -579,15 +749,16 @@ function ackStatus_(user, id) {
   if (!m) throw new Error('找不到該訊息');
   if (user.role !== 'admin' && m.senderEmail !== user.email) throw new Error('只能查看自己發出的訊息');
   var acked = ackMap_()[m.id] || {};
+  var answers = answerMap_()[m.id] || {};
   var users = getUsers_(false);
   var nameOf = {};
   users.forEach(function (u) { nameOf[u.email] = u.name; });
-  var ackedList = Object.keys(acked).map(function (e) { return { email: e, name: nameOf[e] || e, time: acked[e] }; })
+  var ackedList = Object.keys(acked).map(function (e) { return { email: e, name: nameOf[e] || e, time: acked[e], answer: answers[e] || '' }; })
     .sort(function (a, b) { return a.time - b.time; });
   var pending = recipients_(m).filter(function (u) { return !acked[u.email]; })
     .map(function (u) { return { email: u.email, name: u.name || u.email, lastSeen: u.lastSeen || null }; })
     .sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'zh-Hant'); });
-  return { ok: true, acked: ackedList, pending: pending, nudgedAt: m.nudgedAt || 0 };
+  return { ok: true, acked: ackedList, pending: pending, nudgedAt: m.nudgedAt || 0, reply: m.reply };
 }
 
 /** 再提醒還沒按「知道了」的人：記下時間，桌面端看到後重新跳出通知 */
@@ -732,8 +903,9 @@ function cleanupAcks_() {
       return r[0] && Date.now() - t <= keepMs;
     });
     if (keep.length === values.length - 1) return;
-    sh.getRange(2, 1, values.length - 1, 3).clearContent();
-    if (keep.length) sh.getRange(2, 1, keep.length, 3).setValues(keep);
+    var width = values[0].length;
+    sh.getRange(2, 1, values.length - 1, width).clearContent();
+    if (keep.length) sh.getRange(2, 1, keep.length, width).setValues(keep);
     CacheService.getScriptCache().remove('acks');
   } finally {
     lock.releaseLock();
@@ -874,7 +1046,9 @@ function clientConfig_() {
     latestVersion: getConfig_('latestVersion'),
     downloadUrl: getConfig_('downloadUrl'),
     updateNotes: getConfig_('updateNotes'),
-    schedule: getSchedule_()
+    schedule: getSchedule_(),
+    appTitle: getConfig_('appTitle'),
+    appLogo: getConfig_('appLogo')
   };
 }
 

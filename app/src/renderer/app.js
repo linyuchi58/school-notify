@@ -48,9 +48,38 @@ function showView(name) {
   for (const v of ['config', 'login', 'pending', 'app']) $('#view-' + v).hidden = v !== name;
 }
 
+/* ───────────────────────── 程式名稱與圖示（管理者在「系統設定」自訂） ───────────────────────── */
+
+const DEFAULT_TITLE = '校園訊息通知';
+function brandInfo() {
+  const c = (S && S.serverConfig) || {};
+  return { title: String(c.appTitle || '').trim(), logo: String(c.appLogo || '') };
+}
+function applyBrandUI() {
+  const b = brandInfo();
+  document.title = b.title || DEFAULT_TITLE;
+  const img = $('#brand-logo');
+  img.hidden = !b.logo;
+  if (b.logo) img.src = b.logo;
+  // 預設：「📢 校園訊息」；有自訂名稱就顯示自訂名稱（沒有自訂圖示時前面保留 📢）
+  $('#brand-title').textContent = b.title ? (b.logo ? b.title : '📢 ' + b.title) : (b.logo ? '校園訊息' : '📢 校園訊息');
+  $('#login-title').textContent = b.title || DEFAULT_TITLE;
+  const lg = $('#login-logo');
+  if (b.logo) lg.replaceChildren(el('img', { src: b.logo, alt: '' })); else lg.textContent = '📢';
+}
+
+function renderVersion() {
+  const btn = $('#btn-version');
+  const nv = S.newVersion;
+  btn.textContent = nv ? `版本：v${S.appVersion} ⬆` : `版本：v${S.appVersion || ''}`;
+  btn.classList.toggle('has-new', !!nv);
+  btn.title = nv ? `有新版本 v${nv}，按一下看更新說明與下載方式` : '按一下檢查新版本';
+}
+
 function render(state) {
   S = state;
   if (!S.configOk) return showView('config');
+  applyBrandUI();
   if (!S.signedIn) {
     showView('login');
     $('#login-msg').textContent = S.lastError || '';
@@ -81,6 +110,7 @@ function render(state) {
   $('#conn').textContent = S.online ? '🟢 已連線' : '🔴 離線' + (S.lastError ? '：' + S.lastError : '');
   $('#conn').title = S.lastError || '';
   $('#quiet-flag').hidden = !S.quiet;
+  renderVersion();
 
   renderInbox();
   renderDeleted();
@@ -111,7 +141,6 @@ function messageCard(m, opts) {
   if (opts.deleted) {
     left.push(act('↩ 還原', '移回收件匣', () => run(() => window.api.restoreMsg(m.id), '已還原'), 'strong'));
   } else {
-    if (!s.read) left.push(act('✓ 知道了', '標為已讀，並讓發送者知道你已看到', () => run(() => window.api.markRead(m.id)), 'strong'));
     if (m.text) left.push(act('📋 複製', '複製訊息文字', () => run(() => window.api.copyText(m.text), '已複製訊息文字')));
     if (!expired) {
       left.push(act('⏰ 延後提醒', '拖曳設定 10 分鐘～24 小時後再提醒', () => togglePanel(m.id, 'snooze')));
@@ -155,10 +184,38 @@ function messageCard(m, opts) {
           el('button', { class: 'file-save', title: '另存到電腦', onclick: (e) => downloadFile(m, f, e.currentTarget) }, '⬇'));
       })) : null,
       s.remindAt && !expired ? el('div', { class: 'remind-info' }, `⏰ 將於 ${fullTime(s.remindAt)} 再次提醒`) : null,
+      opts.deleted ? null : replyRow(m),
       el('div', { class: 'msg-actions' }, left, el('span', { class: 'msg-sp' }), right),
       openPanel && openPanel.id === m.id ? remindPanel(m) : null
     )
   );
+}
+
+/* ───────── 回覆按鈕（知道囉／馬上到／下課後處理、要／不要／電話討論、選項調查） ───────── */
+
+const replyEditing = new Set();   // 按了「更改」、正在重新選回覆的訊息
+function replyRow(m) {
+  const s = m.state || {};
+  if (!S.user || m.senderEmail === S.user.email) return null;
+  const info = replyInfo(m);
+  const expired = isExpiredMsg(m);
+  if (s.answer && (!replyEditing.has(m.id) || expired)) {
+    return el('div', { class: 'reply-row done' },
+      el('span', { class: 'reply-done' }, `✔ 你回覆了：${s.answer}`),
+      expired ? null : el('button', { class: 'linkbtn dark', onclick: () => { replyEditing.add(m.id); renderInbox(); } }, '更改'));
+  }
+  if (expired) return null;
+  return el('div', { class: 'reply-row' + (info.type === 'poll' ? ' poll' : '') },
+    info.type === 'poll' ? el('span', { class: 'reply-hint' }, '📊 請選一項回覆：') : null,
+    ...info.options.map((o, i) => el('button', {
+      class: 'reply-btn' + (i === 0 && info.type === 'ack' ? ' main' : '') + (s.answer === o ? ' chosen' : ''),
+      title: `回覆「${o}」，發送者會看到你的選擇`,
+      onclick: async () => {
+        replyEditing.delete(m.id);
+        await run(() => window.api.answer(m.id, o), `已回覆「${o}」`);
+      }
+    }, replyLabel(info, o, i))),
+    replyEditing.has(m.id) ? el('button', { class: 'linkbtn dark', onclick: () => { replyEditing.delete(m.id); renderInbox(); } }, '取消') : null);
 }
 
 /** 截止時間標籤：有效到／已過期／已處理 */
@@ -320,6 +377,26 @@ async function loadSent() {
 /** 管理用的訊息卡（我發送的、管理頁）：顯示狀態與強制刪除 */
 function manageCard(m) {
   const p = PRIORITY[m.priority] || PRIORITY.normal;
+  const waiting = !m.forceDeleted && m.createdAt > Date.now();   // 預約發送、還沒到時間
+  const wasScheduled = m.postedAt && m.createdAt - m.postedAt > 60000;
+  if (waiting) {
+    return el('article', { class: `msg ${p.cls} scheduled` },
+      avatar(m.senderName, m.senderEmail),
+      el('div', { class: 'msg-main' },
+        el('div', { class: 'msg-top' },
+          el('span', { class: 'msg-name' }, m.senderName || m.senderEmail),
+          el('span', { class: 'sched-chip' }, `⏰ 預約 ${fullTime(m.createdAt)} 發送`),
+          m.priority !== 'normal' ? el('span', { class: 'prio-badge' }, `${p.icon} ${p.label}`) : null,
+          el('span', { class: 'msg-sp' })),
+        el('div', { class: 'msg-to' }, '發給 ' + targetLabel(m).replace(/^群組：/, '') + replyTypeText(m)),
+        m.text ? el('div', { class: 'msg-body' }, linkify(m.text)) : null,
+        pollOptionsLine(m),
+        (m.files || []).length ? el('div', { class: 'msg-to' }, `📎 ${m.files.map((f) => f.name).join('、')}`) : null,
+        el('div', { class: 'msg-actions' },
+          el('span', { class: 'muted small' }, '時間到了才會送出，收件人現在還看不到'),
+          el('span', { class: 'msg-sp' }),
+          el('button', { class: 'act danger', title: '取消這則預約訊息', onclick: () => cancelScheduled(m) }, '✕ 取消預約'))));
+  }
   return el('article', { class: `msg ${p.cls}` + (m.forceDeleted ? ' removed' : '') },
     avatar(m.senderName, m.senderEmail),
     el('div', { class: 'msg-main' },
@@ -328,11 +405,13 @@ function manageCard(m) {
         extChip(m.senderExt),
         m.priority !== 'normal' ? el('span', { class: 'prio-badge' }, `${p.icon} ${p.label}`) : null,
         m.forceDeleted ? el('span', { class: 'chip small danger' }, `已強制刪除（${m.forceDeletedBy}）`) : null,
+        wasScheduled ? el('span', { class: 'sched-chip done', title: '預約發送' }, '⏰ 預約發送') : null,
         expireChip(m),
         el('span', { class: 'msg-sp' }),
         el('time', { class: 'msg-time', title: fullTime(m.createdAt) }, fmtTime(m.createdAt))),
-      el('div', { class: 'msg-to' }, '發給 ' + targetLabel(m).replace(/^群組：/, '')),
+      el('div', { class: 'msg-to' }, '發給 ' + targetLabel(m).replace(/^群組：/, '') + replyTypeText(m)),
       m.text ? el('div', { class: 'msg-body' }, linkify(m.text)) : null,
+      m.forceDeleted ? null : replySummary(m),
       (m.files || []).length ? el('div', { class: 'msg-to' }, `📎 ${m.files.map((f) => f.name).join('、')}`) : null,
       m.forceDeleted ? null : el('div', { class: 'msg-actions' },
         ackButton(m),
@@ -344,6 +423,40 @@ function manageCard(m) {
         el('span', { class: 'msg-sp' }),
         el('button', { class: 'act danger', title: '所有人的電腦都直接刪除，無法還原', onclick: () => forceDelete(m) }, '強制刪除')),
       m.forceDeleted ? null : el('div', { class: 'ack-panel', hidden: true })));
+}
+
+function replyTypeText(m) {
+  const t = replyInfo(m).type;
+  return t === 'poll' ? '・📊 選項調查' : t === 'yesno' ? '・回覆：要／不要／電話討論' : '';
+}
+
+function pollOptionsLine(m) {
+  const info = replyInfo(m);
+  if (info.type === 'ack') return null;
+  return el('div', { class: 'msg-to' }, '選項：' + info.options.map((o, i) => replyLabel(info, o, i)).join('　'));
+}
+
+/** 回覆統計：每個選項幾人（點下方名單按鈕可看是誰） */
+function replySummary(m) {
+  const a = m.ack;
+  if (!a) return null;
+  const info = replyInfo(m);
+  const counts = a.counts || {};
+  const max = Math.max(1, ...info.options.map((o) => counts[o] || 0));
+  return el('div', { class: 'reply-sum' + (info.type === 'poll' ? ' poll' : '') },
+    ...info.options.map((o, i) => el('div', { class: 'rs-item' },
+      el('span', { class: 'rs-label' }, replyLabel(info, o, i)),
+      el('span', { class: 'rs-bar' }, el('i', { style: `width:${Math.round((counts[o] || 0) / max * 100)}%` })),
+      el('b', { class: 'rs-n' }, `${counts[o] || 0} 人`))),
+    el('div', { class: 'rs-foot muted small' }, `已回覆 ${a.answered || 0} 人・只看過沒點 ${Math.max(0, a.acked - (a.answered || 0))} 人・還沒看 ${Math.max(0, a.total - a.acked)} 人`));
+}
+
+async function cancelScheduled(m) {
+  const t = m.text || '（只有附件）';
+  if (!confirm(`要取消這則預約訊息嗎？\n\n「${t.length > 40 ? t.slice(0, 40) + '…' : t}」\n\n取消後不會送出，也無法復原。`)) return;
+  await run(() => window.api.forceDelete(m.id), '已取消預約');
+  if (currentTab === 'sent') loadSent();
+  if (currentTab === 'admin') loadAdminMessages();
 }
 
 async function closeMessage(m) {
@@ -360,6 +473,7 @@ async function resendToPending(m, pending) {
   const ta = $('#c-text');
   if (ta.value.trim() && ta.value.trim() !== (m.text || '') && !confirm('發送頁已有輸入的內容，要用原訊息取代嗎？')) return;
   ta.value = m.text || '';
+  setReplyFromMsg(m);
   $('input[name="c-target"][value="users"]').checked = true;
   updateTargetUi();
   $('#c-user-search').value = '';
@@ -371,7 +485,7 @@ async function resendToPending(m, pending) {
   const pri = $('#c-priority');
   if ([...pri.options].some((o) => o.value === m.priority && !o.hidden)) pri.value = m.priority;
   setExpiry(m.priority === 'urgent' ? 'next' : 'none');
-  toast(`已選好還沒按的 ${pending.length - missing} 位老師` + ((m.files || []).length ? '；原訊息的附件需要重新選擇' : '') +
+  toast(`已選好還沒回覆的 ${pending.length - missing} 位老師` + ((m.files || []).length ? '；原訊息的附件需要重新選擇' : '') +
     '，請確認「通知有效到」後按「送出」', !!missing);
   ta.focus();
 }
@@ -380,11 +494,11 @@ async function resendToPending(m, pending) {
 
 function ackButton(m) {
   const a = m.ack;
-  const label = a ? `✔ 已知道 ${a.acked}／${a.total}` : '✔ 誰按了「知道了」';
+  const label = a ? `👥 回覆名單（已看 ${a.acked}／${a.total}）` : '👥 回覆名單';
   const done = a && a.total > 0 && a.acked >= a.total;
   return el('button', {
     class: 'act ack-btn' + (done ? ' all' : ''),
-    title: '查看誰已按「知道了」、誰還沒按',
+    title: '依回覆選項列出每個人，以及還沒看的人',
     onclick: (e) => toggleAck(m, e.currentTarget.closest('.msg').querySelector('.ack-panel'))
   }, label);
 }
@@ -413,21 +527,27 @@ async function loadAck(m, panel) {
     el('div', { class: 'ack-head' }, `${title}（${items.length}）`),
     items.length ? el('ul', {}, ...items.map(render)) : el('div', { class: 'muted small' }, '（無）'));
   const over = isExpiredMsg(m);
+  const info = replyInfo(r.reply ? { reply: r.reply } : m);
+  // 還沒回覆的人：預設類型＝還沒看；要不要、調查類＝還沒看＋看了沒點
+  const noAnswer = r.acked.filter((u) => !u.answer);
+  const todo = info.type === 'ack' ? r.pending : r.pending.concat(noAnswer);
+  r = { ...r, pending: todo };
+  const who = info.type === 'ack' ? '還沒看' : '還沒回覆';
   const resendBtn = r.pending.length ? el('button', {
     class: 'btn small',
-    title: '到發送頁，接收對象自動勾選還沒按的人，並帶入原訊息',
+    title: '到發送頁，接收對象自動勾選還沒回覆的人，並帶入原訊息',
     onclick: () => resendToPending(m, r.pending)
-  }, `📨 改發給還沒按的 ${r.pending.length} 人`) : null;
+  }, `📨 改發給${who}的 ${r.pending.length} 人`) : null;
   const nudgeBtn = r.pending.length ? el('button', {
     class: 'btn small primary',
-    title: over ? '原訊息已過期或已處理：會帶你到發送頁，對還沒按的人發一則新的' : '還沒按的人電腦會再跳出一次通知（至少間隔 5 分鐘）',
+    title: over ? '原訊息已過期或已處理：會帶你到發送頁，對還沒回覆的人發一則新的' : '還沒回覆的人電腦會再跳出一次通知（至少間隔 5 分鐘）',
     onclick: async (e) => {
       if (over) {
-        toast('原訊息已過期或已處理，已幫你建立一則新訊息給還沒按的人');
+        toast('原訊息已過期或已處理，已幫你建立一則新訊息給還沒回覆的人');
         resendToPending(m, r.pending);
         return;
       }
-      if (!confirm(`要再提醒這 ${r.pending.length} 位還沒按「知道了」的老師嗎？\n他們的電腦會再跳出一次這則通知。`)) return;
+      if (!confirm(`要再提醒這 ${r.pending.length} 位${who}的老師嗎？\n他們的電腦會再跳出一次這則通知。`)) return;
       const btn = e.currentTarget;
       btn.disabled = true;
       try {
@@ -439,11 +559,14 @@ async function loadAck(m, panel) {
         btn.disabled = false;
       }
     }
-  }, `🔔 再提醒還沒按的 ${r.pending.length} 人`) : null;
+  }, `🔔 再提醒${who}的 ${r.pending.length} 人`) : null;
+  const person = (u) => el('li', { title: u.email }, u.name, el('span', { class: 'muted small' }, ' ' + hhmm(u.time)));
   panel.replaceChildren(
-    el('div', { class: 'ack-cols' },
-      col('✔ 已按「知道了」', 'ok', r.acked, (u) => el('li', { title: u.email }, u.name, el('span', { class: 'muted small' }, ' ' + hhmm(u.time)))),
-      col('⏳ 還沒按', 'wait', r.pending, (u) => el('li', { title: u.email }, u.name))),
+    el('div', { class: 'ack-cols many' },
+      ...info.options.map((o, i) => col(replyLabel(info, o, i), 'ok', r.acked.filter((u) => u.answer === o), person)),
+      // 舊版程式或點卡片看過、沒有點按鈕的人
+      noAnswer.length || info.type !== 'ack' ? col('👀 看過，沒有點選', 'seen', noAnswer, person) : null,
+      col('⏳ 還沒看', 'wait', r.pending.filter((u) => !u.answer && !u.time), (u) => el('li', { title: u.email }, u.name))),
     el('div', { class: 'row gap ack-foot' },
       el('span', { class: 'muted small' }, r.nudgedAt ? `上次再提醒：${hhmm(r.nudgedAt)}` : '名單只包含已安裝並登入過校園飛鴿的老師'),
       el('span', { class: 'msg-sp' }),
@@ -611,12 +734,20 @@ async function sendMessage() {
   let targets = [];
   if (targetType === 'groups') targets = $$('#c-groups input:checked').map((i) => i.value);
   if (targetType === 'users') targets = [...pickedUsers];
+  const reply = currentReply();
+  if (reply.type === 'poll') {
+    if (!text) return toast('請輸入調查的標題說明', true);
+    if (reply.options.length < 2) return toast('選項調查至少要填 2 個選項', true);
+  }
   if (!text && !attachments.length) return toast('請輸入訊息內容或附加檔案', true);
   if (targetType !== 'all' && !targets.length) return toast('請選擇接收對象', true);
+  let sendAt = 0;
+  try { sendAt = scheduledAt(); } catch (e) { return toast(e.message, true); }
   if (/【[^】]*】/.test(text) && !confirm('訊息裡還有【】沒有填寫，確定要送出嗎？')) return;
   const priority = $('#c-priority').value;
   const who = targetType === 'all' ? '全體' : targetType === 'groups' ? targets.join('、') : `${targets.length} 位指定人員`;
-  if (priority === 'urgent' && !confirm(`確定以「即時通知」發送給 ${who}？\n即時通知會在所有對象電腦的螢幕最上層立即跳出（上課靜音時段也會跳出），請只用在需要幾分鐘內處理的事情。`)) return;
+  if (priority === 'urgent' && !confirm(`確定以「即時通知」發送給 ${who}？\n即時通知會在所有對象電腦的螢幕最上層${sendAt ? '跳出（預約時間到時）' : '立即跳出'}（上課靜音時段也會跳出），請只用在需要幾分鐘內處理的事情。`)) return;
+  if (sendAt && !confirm(`這則訊息會在 ${fullTime(sendAt)} 送出給 ${who}。\n時間到之前，可以在「我發送的」取消。確定預約嗎？`)) return;
 
   let expiresAt = 0;
   try { expiresAt = computeExpiry(); } catch (e) { return toast(e.message, true); }
@@ -626,12 +757,13 @@ async function sendMessage() {
   $('#c-status').textContent = attachments.length ? `上傳 ${attachments.length} 個附件並傳送中，請稍候…` : '傳送中…';
   try {
     const fileTokens = attachments.map((f) => f.token);
-    await run(() => window.api.send({ text, targetType, targets, priority, fileTokens, expiresAt }),
-      `已發送給 ${who}` + (expiresAt ? `（${fmtDeadline(expiresAt)} 截止）` : ''));
+    await run(() => window.api.send({ text, targetType, targets, priority, fileTokens, expiresAt, reply, sendAt }),
+      (sendAt ? `已預約 ${fullTime(sendAt)} 發送給 ${who}` : `已發送給 ${who}`) + (expiresAt ? `（${fmtDeadline(expiresAt)} 截止）` : ''));
     attachments = [];
     renderAttachments();
     $('#c-text').value = '';
     $('#c-priority').value = 'normal';
+    resetComposeExtras();
     setExpiry('none');
     $('#c-status').textContent = '';
   } catch {
@@ -673,44 +805,45 @@ function expiryTime(key, now = Date.now()) {
 
 function computeExpiry() {
   if (expiryMode === 'none') return 0;
-  const t = expiryTime(expiryMode);
-  if (!t) throw new Error(expiryMode === 'next' ? '找不到下一節課的時間，請管理者到「管理 → 上課時間」設定' : '今天已經過了放學時間，請改選其他截止時間');
-  if (t <= Date.now()) throw new Error('截止時間已經過了，請重新選擇');
+  const base = baseTime();
+  const t = expiryTime(expiryMode, base);
+  if (!t) throw new Error(expiryMode === 'next' ? '找不到下一節課的時間，請管理者到「管理 → 上課時間」設定' : '那天已經過了放學時間，請改選其他截止時間');
+  if (t <= base) throw new Error(base > Date.now() ? '截止時間要晚於預約發送的時間' : '截止時間已經過了，請重新選擇');
   return t;
 }
 
 function setExpiry(key) {
-  if (key === 'next' && !expiryTime('next')) key = 'none';
+  if (key === 'next' && !expiryTime('next', baseTime())) key = 'none';
   expiryMode = key;
   if (key === 'custom') customAt = customFromRange();
   renderExpiry();
 }
 
 function customFromRange() {
-  const t = Date.now() + Number($('#c-expire-range').value) * 5 * 60000;
+  const t = baseTime() + Number($('#c-expire-range').value) * 5 * 60000;
   return Math.ceil(t / 60000) * 60000;
 }
 
 function renderExpiry() {
-  const now = Date.now();
+  const now = baseTime();
   $('#c-expire').replaceChildren(...EXPIRE_OPTS.map((o) => {
     const t = o.key === 'custom' || o.key === 'none' ? null : expiryTime(o.key, now);
     const unavailable = (o.key === 'next' || o.key === 'dismiss') && !t;
-    const hm = t ? fmtDeadline(t, now).replace(/^今天 /, '') : '';
+    const hm = t ? fmtDeadline(t).replace(/^今天 /, '') : '';
     return el('button', {
       type: 'button',
       class: 'exp-btn' + (o.key === 'next' ? ' next' : '') + (o.key === 'none' ? ' none' : '') + (expiryMode === o.key ? ' on' : ''),
       disabled: unavailable,
-      title: unavailable ? (o.key === 'next' ? '找不到下一節課（請管理者設定上課時間）' : '今天已過放學時間') : (t ? '截止時間：' + fmtDeadline(t, now) : ''),
+      title: unavailable ? (o.key === 'next' ? '找不到下一節課（請管理者設定上課時間）' : '今天已過放學時間') : (t ? '截止時間：' + fmtDeadline(t) : ''),
       onclick: () => setExpiry(o.key)
     }, o.label, (o.key === 'next' || o.key === 'dismiss') && hm ? el('small', {}, `（${hm}）`) : null);
   }));
   $('#c-expire-custom').hidden = expiryMode !== 'custom';
-  if (expiryMode === 'custom' && customAt) $('#c-expire-custom-label').textContent = '截止時間：' + fmtDeadline(customAt, now);
-  let summary = '不限：一直有效，直到收件人按「知道了」';
+  if (expiryMode === 'custom' && customAt) $('#c-expire-custom-label').textContent = '截止時間：' + fmtDeadline(customAt);
+  let summary = '不限：一直有效，直到收件人點選回覆';
   if (expiryMode !== 'none') {
     const t = expiryTime(expiryMode, now);
-    summary = t ? `⏳ 截止時間：${fmtDeadline(t, now)}。過了這個時間，還沒看到的人不會再跳出通知` : '⚠ 這個選項目前無法使用，請改選其他截止時間';
+    summary = t ? `⏳ 截止時間：${fmtDeadline(t)}。過了這個時間，還沒看到的人不會再跳出通知` : '⚠ 這個選項目前無法使用，請改選其他截止時間';
   }
   $('#c-expire-summary').textContent = summary;
 }
@@ -722,6 +855,123 @@ $('#c-priority').addEventListener('change', () => {
 });
 // 發送頁開著時，每 30 秒更新按鈕上的時間
 setInterval(() => { if (currentTab === 'compose') renderExpiry(); }, 30000);
+
+/* ───────────────────────── 一般訊息／選項調查、回覆按鈕、預約發送 ───────────────────────── */
+
+let composeMode = 'msg';   // msg | poll
+const POLL_NAMES = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+
+function setComposeMode(mode) {
+  composeMode = mode;
+  $$('.mode-btn').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+  const poll = mode === 'poll';
+  $('#c-reply-wrap').hidden = poll;
+  $('#c-poll-wrap').hidden = !poll;
+  $('#c-text-label').replaceChildren(poll ? '調查的標題說明 ' : '訊息內容 ',
+    el('span', { class: 'muted small' }, poll ? '（例如：12/10 校外教學，午餐要訂便當嗎？）' : '（網址會自動變成可點擊的連結）'));
+  $('#c-text').placeholder = poll ? '寫下要調查的事情與說明，收件人會從下面的選項中選一個回覆'
+    : '輸入訊息…，或從右邊「常用訊息」點一則套用。【】是要填的地方，按 Tab 可跳到下一個【】';
+  if (poll && !$$('#c-poll-opts input').length) for (let i = 0; i < 4; i++) addPollOption('');
+}
+
+function addPollOption(value) {
+  const box = $('#c-poll-opts');
+  if ($$('#c-poll-opts .poll-opt').length >= 10) return toast('選項最多 10 個', true);
+  const row = el('div', { class: 'poll-opt' },
+    el('span', { class: 'po-n' }, ''),
+    el('input', { maxlength: '40', value: value || '' }),
+    el('button', { type: 'button', class: 'btn small ghost', title: '移除這個選項', onclick: () => { row.remove(); numberPollOptions(); } }, '✕'));
+  box.append(row);
+  numberPollOptions();
+  return row.querySelector('input');
+}
+
+function numberPollOptions() {
+  $$('#c-poll-opts .poll-opt').forEach((r, i) => {
+    r.querySelector('.po-n').textContent = '①②③④⑤⑥⑦⑧⑨⑩'[i];
+    r.querySelector('input').placeholder = `選項${POLL_NAMES[i]}`;
+  });
+}
+
+function currentReply() {
+  if (composeMode === 'poll') {
+    const seen = new Set();
+    const options = $$('#c-poll-opts input').map((i) => i.value.trim()).filter((v) => v && !seen.has(v) && seen.add(v));
+    return { type: 'poll', options };
+  }
+  return { type: ($('input[name="c-reply"]:checked') || {}).value === 'yesno' ? 'yesno' : 'ack' };
+}
+
+/** 預約時間（沒有預約回傳 0；時間不對丟出錯誤） */
+function scheduledAt() {
+  if ((($('input[name="c-when"]:checked') || {}).value) !== 'later') return 0;
+  const t = new Date($('#c-send-at').value).getTime();
+  if (!t) throw new Error('請選擇預約發送的時間');
+  if (t <= Date.now() + 60000) throw new Error('預約時間要在 1 分鐘以後；要馬上送出請選「立即送出」');
+  if (t > Date.now() + 30 * 86400000) throw new Error('預約時間最多 30 天後');
+  return t;
+}
+
+/** 截止時間的起算點：有預約就從預約時間算 */
+function baseTime() {
+  try { return scheduledAt() || Date.now(); } catch { return Date.now(); }
+}
+
+const toLocalInput = (ms) => {
+  const d = new Date(ms);
+  const p2 = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
+};
+
+function renderWhen() {
+  const later = (($('input[name="c-when"]:checked') || {}).value) === 'later';
+  const input = $('#c-send-at');
+  input.hidden = !later;
+  if (later && !input.value) {
+    // 預設：明天早上 7:50（現在已過晚上 6 點）或 1 小時後（取整 10 分鐘）
+    const now = new Date();
+    let t;
+    if (now.getHours() >= 18) { t = new Date(now); t.setDate(t.getDate() + 1); t.setHours(7, 50, 0, 0); } else t = new Date(Math.ceil((Date.now() + 3600000) / 600000) * 600000);
+    input.value = toLocalInput(t.getTime());
+  }
+  input.min = toLocalInput(Date.now() + 120000);
+  const sum = $('#c-when-summary');
+  let t = 0, err = '';
+  try { t = scheduledAt(); } catch (e) { err = e.message; }
+  sum.hidden = !later;
+  sum.textContent = err ? '⚠ ' + err : t ? `⏰ ${fullTime(t)} 送出；時間到之前收件人看不到，可以在「我發送的」取消` : '';
+  $('#btn-send').textContent = later ? '⏰ 預約送出' : '送出';
+  renderExpiry();
+}
+
+function resetComposeExtras() {
+  setComposeMode('msg');
+  $('#c-poll-opts').replaceChildren();
+  const ack = $('input[name="c-reply"][value="ack"]');
+  if (ack) ack.checked = true;
+  $('input[name="c-when"][value="now"]').checked = true;
+  $('#c-send-at').value = '';
+  renderWhen();
+}
+
+/** 「改發給還沒回覆的人」：沿用原訊息的回覆方式 */
+function setReplyFromMsg(m) {
+  const info = replyInfo(m);
+  if (info.type === 'poll') {
+    setComposeMode('poll');
+    $('#c-poll-opts').replaceChildren();
+    info.options.forEach((o) => addPollOption(o));
+  } else {
+    setComposeMode('msg');
+    const r = $(`input[name="c-reply"][value="${info.type}"]`);
+    if (r) r.checked = true;
+  }
+}
+
+$$('.mode-btn').forEach((b) => b.addEventListener('click', () => setComposeMode(b.dataset.mode)));
+$('#btn-poll-add').addEventListener('click', () => { const i = addPollOption(''); if (i) i.focus(); });
+$$('input[name="c-when"]').forEach((r) => r.addEventListener('change', renderWhen));
+$('#c-send-at').addEventListener('input', renderWhen);
 
 /** 找人廣播類的常用訊息（例如「請【姓名】老師到【處室】」）：套用時自動設為「下一節課的上課前」 */
 const FIND_PERSON_IDS = new Set(['builtin-1', 'builtin-2', 'builtin-3', 'builtin-4', 'builtin-16', 'builtin-17']);
@@ -791,6 +1041,7 @@ function loadAdmin() {
   const sub = $('.subtab.active').dataset.sub;
   if (sub === 'users') loadAdminUsers();
   else if (sub === 'schedule') renderSchedule();
+  else if (sub === 'system') renderSystem();
   else loadAdminMessages();
 }
 
@@ -880,13 +1131,29 @@ function renderAdminUsers() {
       class: 'btn small',
       onclick: () => { statusSel.value = 'active'; save.click(); }
     }, '核准') : null;
+    const isMe = S.user && u.email === S.user.email;
+    const del = isMe ? null : el('button', {
+      class: 'btn small ghost danger-text', title: '從名單刪除這個帳號',
+      onclick: async () => {
+        const who = `${u.name || ''}（${u.email}）`;
+        if (!confirm(`確定要從名單刪除 ${who}？\n\n` +
+          '・刪除後他不會再收到訊息。\n' +
+          '・如果他之後又開啟程式登入，會重新出現在名單（待審核；若是學校網域設定為自動核准，則會直接啟用）。\n' +
+          '・如果是要「禁止他使用」，請改把狀態設為「已停用」。')) return;
+        await run(() => window.api.adminDeleteUser(u.email), `已刪除 ${u.email}`);
+        adminUsers = adminUsers.filter((x) => x.email !== u.email);
+        $('#a-status').textContent = `共 ${adminUsers.length} 人，待審核 ${adminUsers.filter((x) => x.status === 'pending').length} 人`;
+        renderAdminUsers();
+        directory = null;   // 指定人員名單也要重新讀
+      }
+    }, '刪除');
     return el('tr', { class: 'st-' + u.status },
       el('td', {}, el('div', { class: 'small' }, u.email), name),
       el('td', {}, roleSel),
       el('td', {}, statusSel),
       el('td', {}, groupBox),
       el('td', { class: 'muted small' }, u.lastSeen ? fmtTime(u.lastSeen) : '—'),
-      el('td', { class: 'nowrap' }, approve, ' ', save));
+      el('td', { class: 'nowrap' }, approve, ' ', save, ' ', del));
   }));
 }
 
@@ -986,9 +1253,103 @@ $$('.subtab').forEach((b) => b.addEventListener('click', () => {
   $('#admin-users').hidden = b.dataset.sub !== 'users';
   $('#admin-messages').hidden = b.dataset.sub !== 'messages';
   $('#admin-schedule').hidden = b.dataset.sub !== 'schedule';
+  $('#admin-system').hidden = b.dataset.sub !== 'system';
+  $('#btn-admin-reload').hidden = b.dataset.sub === 'system';
   loadAdmin();
 }));
 $('#btn-admin-reload').addEventListener('click', loadAdmin);
+$('#btn-version').addEventListener('click', () => window.api.checkUpdate().catch((e) => toast(e.message, true)));
+
+/* ───────── 系統設定：程式名稱與圖示 ───────── */
+
+let sysLogo = '';   // 編輯中的圖示（data URL），空字串＝內建圖示
+function renderSystem() {
+  const b = brandInfo();
+  $('#sys-title').value = b.title;
+  sysLogo = b.logo;
+  $('#sys-status').textContent = '';
+  renderSystemPreview();
+}
+function renderSystemPreview() {
+  const title = $('#sys-title').value.trim();
+  for (const [img, none] of [['#sys-logo-img', '#sys-logo-none'], ['#sys-logo-img16', '#sys-logo-none16'], ['#sys-prev-logo', null]]) {
+    $(img).hidden = !sysLogo;
+    if (sysLogo) $(img).src = sysLogo;
+    if (none) $(none).hidden = !!sysLogo;
+  }
+  $('#sys-prev-title').textContent = (sysLogo ? '' : '📢 ') + (title || '校園訊息');
+}
+/** 讀圖片 → 縮成 64×64（保持比例、透明背景）→ PNG（太大才改 JPEG） */
+function shrinkLogo(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('讀取圖片失敗'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('這個檔案不是可以使用的圖片'));
+      img.onload = () => {
+        const N = 64;
+        const cv = document.createElement('canvas');
+        cv.width = N; cv.height = N;
+        const ctx = cv.getContext('2d');
+        const k = Math.min(N / img.width, N / img.height);
+        const w = Math.round(img.width * k), h = Math.round(img.height * k);
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, Math.round((N - w) / 2), Math.round((N - h) / 2), w, h);
+        let url = cv.toDataURL('image/png');
+        if (url.length > 38000) {
+          // 照片類的圖 PNG 太大：改用白底 JPEG
+          const c2 = document.createElement('canvas');
+          c2.width = N; c2.height = N;
+          const x2 = c2.getContext('2d');
+          x2.fillStyle = '#fff'; x2.fillRect(0, 0, N, N); x2.drawImage(cv, 0, 0);
+          url = c2.toDataURL('image/jpeg', 0.9);
+        }
+        resolve(url);
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+$('#sys-title').addEventListener('input', renderSystemPreview);
+$('#btn-sys-logo').addEventListener('click', () => $('#sys-logo-file').click());
+$('#sys-logo-file').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try { sysLogo = await shrinkLogo(f); renderSystemPreview(); $('#sys-status').textContent = '已換圖，記得按「儲存」'; } catch (err) { toast(err.message, true); }
+});
+$('#btn-sys-logo-clear').addEventListener('click', () => { sysLogo = ''; renderSystemPreview(); $('#sys-status').textContent = '已改回內建圖示，記得按「儲存」'; });
+$('#btn-sys-reset').addEventListener('click', () => { $('#sys-title').value = ''; sysLogo = ''; renderSystemPreview(); $('#sys-status').textContent = '已還原，記得按「儲存」'; });
+$('#btn-sys-save').addEventListener('click', async () => {
+  const title = $('#sys-title').value.trim();
+  await run(() => window.api.setBranding({ title, logo: sysLogo }), '已儲存，全校程式會在約 20 秒內更新');
+  $('#sys-status').textContent = '';
+});
+
+/* ───────── 訊息框下方的常用符號 ───────── */
+
+const SYMBOLS = ['、', '，', '。', '；', '！', '…', '「」', '（）', '【】',
+  '①', '②', '③', '④', '⑤', '⑴', '⑵', '⑶', '㈠', '㈡', '㈢',
+  '📌', '😀', '⚡', '📢', '🔔', '🎄', '🎂', '❌', '⭕', '✅', '🚫', '❗', '⏰', '👍', '👏', '🌟', '🌸', '🎉', '🎯', '🍰', '☕'];
+/** 放進訊息框游標位置；成對的括號會把游標放在中間（有選取文字時把文字包起來） */
+function insertSymbol(sym) {
+  const ta = $('#c-text');
+  const start = ta.selectionStart, end = ta.selectionEnd;
+  const pair = sym.length === 2 && /^[「（【]/.test(sym);
+  const sel = ta.value.slice(start, end);
+  const text = pair ? sym[0] + sel + sym[1] : sym;
+  ta.focus();
+  ta.setRangeText(text, start, end, 'end');
+  if (pair) { const p = start + 1 + sel.length; ta.setSelectionRange(p, p); }
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
+$('#c-symbols').replaceChildren(...SYMBOLS.map((s) => el('button', {
+  class: 'sym', type: 'button', tabindex: '-1',
+  onmousedown: (e) => e.preventDefault(),   // 不要搶走訊息框的游標
+  onclick: () => insertSymbol(s)
+}, s)));
 $('#a-search').addEventListener('input', renderAdminUsers);
 $('#a-filter').addEventListener('change', renderAdminUsers);
 

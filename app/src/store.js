@@ -145,6 +145,11 @@ class Store {
       s.ackedAt = Date.now();
       if (!s.remindAt) s.read = true;
     }
+    // 同一帳號在別台電腦點過的回覆（這台還沒送出的回覆優先）
+    for (const [id, ans] of Object.entries(res.myAnswers || {})) {
+      const s = d.state[id];
+      if (s && !d.pendingAcks[id]) s.answer = ans;
+    }
 
     // 發訊者按了「再提醒還沒按的人」：還沒按「知道了」的，重新跳出通知
     for (const m of res.messages || []) {
@@ -152,7 +157,9 @@ class Store {
       if (!s || !m.nudgedAt || m.nudgedAt <= (s.nudgeSeen || 0)) continue;
       const first = s.nudgeSeen == null && newIds.includes(m.id);
       s.nudgeSeen = m.nudgedAt;
-      if (first || s.ackedAt || s.deleted || m.senderEmail === myEmail || isExpired(m)) continue;
+      // 預設類型：看過就不再提醒；要不要、調查類：還沒點選回覆的也要再跳出
+      const done = m.reply && m.reply.type && m.reply.type !== 'ack' ? !!s.answer : !!s.ackedAt;
+      if (first || done || s.deleted || m.senderEmail === myEmail || isExpired(m)) continue;
       Object.assign(s, { read: false, notified: null, remindAt: null, reminded: true });
     }
 
@@ -187,6 +194,19 @@ class Store {
     if (!m || s.ackedAt || m.senderEmail === this.data.account) return;
     s.ackedAt = Date.now();
     this.data.pendingAcks[id] = s.ackedAt;
+  }
+
+  /** 點了回覆按鈕（知道囉、要、選項一…）：標為已讀，並記下選的回覆，等下次連線回報後台（可以更改） */
+  answer(id, answer) {
+    const m = this.data.messages[id];
+    if (!m || m.senderEmail === this.data.account) return;
+    const s = this.st(id);
+    s.read = true;
+    s.remindAt = null;
+    s.answer = String(answer || '');
+    s.ackedAt = s.ackedAt || Date.now();
+    this.data.pendingAcks[id] = Date.now();
+    this.save();
   }
 
   markRead(id) {

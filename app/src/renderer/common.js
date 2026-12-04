@@ -1,11 +1,25 @@
 // 主視窗與通知卡片共用的小工具
-/* exported avatar, fullTime, dateGroup, extChip, fmtSize, el, linkify, fmtTime, PRIORITY, SNOOZE_STEPS, snoozeLabel, targetLabel, beep, roleLabel, statusLabel, nextClassStart, dismissalAt, fmtDeadline, isExpiredMsg, atTime */
+/* exported replyInfo, avatar, fullTime, dateGroup, extChip, fmtSize, el, linkify, fmtTime, PRIORITY, SNOOZE_STEPS, snoozeLabel, targetLabel, beep, roleLabel, statusLabel, nextClassStart, dismissalAt, fmtDeadline, isExpiredMsg, atTime */
 
 const PRIORITY = {
   normal: { label: '一般', cls: 'p-normal', title: '校園公告', icon: '📢' },
   important: { label: '重要', cls: 'p-important', title: '重要通知', icon: '❗' },
   urgent: { label: '即時通知', cls: 'p-urgent', title: '即時通知・請立即處理', icon: '⚡' }
 };
+
+/** 回覆按鈕：ack＝知道囉／馬上到／下課後處理（預設）；yesno＝要／不要／電話討論；poll＝選項調查 */
+const REPLY_ICONS = { 知道囉: '✓', 馬上到: '🏃', 下課後處理: '🕘', 要: '👍', 不要: '👎', 電話討論: '📞' };
+function replyInfo(m) {
+  const r = (m && m.reply) || {};
+  if (r.type === 'yesno') return { type: 'yesno', options: ['要', '不要', '電話討論'] };
+  if (r.type === 'poll' && Array.isArray(r.options) && r.options.length) return { type: 'poll', options: r.options };
+  return { type: 'ack', options: ['知道囉', '馬上到', '下課後處理'] };
+}
+/** 回覆按鈕上的字：預設與要不要類加小圖示；調查類加編號 ①② */
+function replyLabel(info, opt, i) {
+  if (info.type === 'poll') return `${'①②③④⑤⑥⑦⑧⑨⑩'[i] || (i + 1) + '.'} ${opt}`;
+  return `${REPLY_ICONS[opt] || ''} ${opt}`.trim();
+}
 
 /** 發訊者頭像：取姓名第一個字，顏色依 email 固定 */
 function avatar(name, email, big) {

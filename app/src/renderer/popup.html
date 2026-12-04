@@ -64,7 +64,22 @@
     .att-chip:hover { background: #e2ebf7; }
     .snooze { margin: 8px 14px 0; padding: 6px 10px; background: #fffbea; border: 1px solid #f1e2a6; border-radius: 8px; }
 
-    .ft { display: flex; align-items: center; gap: 6px; padding: 10px 14px 12px; }
+    /* 回覆按鈕：同一色系，第一個（知道囉）最大最明顯 */
+    .replies { margin: 10px 14px 0; display: flex; gap: 6px; flex-wrap: wrap; align-items: stretch; }
+    .replies.poll { display: grid; grid-template-columns: 1fr 1fr; }
+    .replies .r-hint { grid-column: 1 / -1; font-size: 12.5px; color: var(--muted); margin-bottom: -2px; }
+    .b-reply {
+      background: var(--accent-soft); color: var(--accent); border: 1.5px solid var(--accent); border-radius: 8px;
+      padding: 6px 12px; font-weight: 700; cursor: pointer; font-size: 14px; filter: saturate(.9);
+    }
+    .b-reply:hover { background: var(--accent); color: #fff; }
+    .b-reply.main { background: var(--accent); color: #fff; font-size: 16.5px; padding: 8px 24px; flex: 1.4; }
+    .b-reply.main:hover { filter: brightness(1.08); }
+    .replies.poll .b-reply { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .b-reply.chosen { box-shadow: 0 0 0 3px rgba(0,0,0,.12) inset; }
+    .p-urgent .b-reply { font-size: 17px; padding: 9px 18px; }
+    .p-urgent .b-reply.main { font-size: 20px; }
+    .ft { display: flex; align-items: center; gap: 6px; padding: 8px 14px 12px; }
     .b-primary { background: var(--accent); color: #fff; border: none; border-radius: 7px; padding: 7px 18px; font-weight: 700; cursor: pointer; }
     .b-primary:hover { filter: brightness(1.08); }
     .b-sec { background: #fff; border: 1px solid #d5dbe3; border-radius: 7px; padding: 6px 12px; cursor: pointer; }
@@ -107,8 +122,8 @@
       <input id="snooze-range" class="slider" type="range" min="0" max="14" step="1" value="3">
     </div>
 
+    <div id="replies" class="replies"></div>
     <footer class="ft">
-      <button id="btn-ok" class="b-primary">✓ 知道了</button>
       <button id="btn-snooze" class="b-sec">⏰ 稍後提醒</button>
       <span class="ft-sp"></span>
       <button id="btn-copy" class="b-icon" title="複製訊息文字">📋</button>
