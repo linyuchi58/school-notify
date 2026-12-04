@@ -5,6 +5,13 @@
 - 次版號：新增功能或頁面
 - 修訂號：修正錯誤、文字、樣式微調
 
+## v0.15.5 — 2026-12-04
+修正
+- v0.15.4 改的「發佈新版.cmd」反而讓發佈失敗：用 *>&1 | Tee-Object 記錄時，git push 寫在錯誤輸出的正常訊息（To https://github.com/…）被 PowerShell 當成錯誤而中斷
+  - 「發佈新版.cmd」改回直接執行 publish.ps1；改由 publish.ps1 自己用 Start-Transcript 記錄到 publish-log.txt
+- 程式本身與 v0.15.3 相同；v0.15.4 已 commit／tag，但沒有 Release
+影響檔案：發佈新版.cmd、publish.ps1、app/package.json、VERSION
+
 ## v0.15.4 — 2026-12-04
 變更
 - 「發佈新版.cmd」執行過程同時存到 publish-log.txt（已加入 .gitignore），發佈中途失敗、視窗被關掉時，也能讀紀錄找原因

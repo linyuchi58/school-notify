@@ -10,6 +10,9 @@ $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $root = $PSScriptRoot
 Set-Location $root
+# 把這次的步驟與錯誤記錄到 publish-log.txt（給 Claude 查原因用）。
+# 注意：不要在「發佈新版.cmd」用 *>&1 | Tee-Object 記錄，那會讓 git push 的正常訊息被當成錯誤而中斷（v0.15.4 發生過）。
+try { Start-Transcript -Path (Join-Path $root 'publish-log.txt') -Force | Out-Null } catch { }
 
 $Owner = 'linyuchi58'
 $Repo = 'school-notify'
