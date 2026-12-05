@@ -726,6 +726,8 @@ function updateTargetUi() {
   const t = $('input[name="c-target"]:checked').value;
   $('#c-groups').hidden = t !== 'groups';
   $('#c-users-wrap').hidden = t !== 'users';
+  $('#c-mygroups-wrap').hidden = t !== 'mygroup';
+  if (t === 'mygroup' && typeof renderMyGroups === 'function') renderMyGroups();   // mygroups.js
 }
 
 async function sendMessage() {
@@ -734,6 +736,15 @@ async function sendMessage() {
   let targets = [];
   if (targetType === 'groups') targets = $$('#c-groups input:checked').map((i) => i.value);
   if (targetType === 'users') targets = [...pickedUsers];
+  // 自訂群組＝指定人員（後台收到的是 email 名單）
+  let myGroupName = '';
+  if (targetType === 'mygroup') {
+    const mg = mgTargets();
+    if (!mg.name) return toast('請點選一個自訂群組', true);
+    if (!mg.emails.length) return toast(`自訂群組「${mg.name}」沒有可以寄送的人`, true);
+    myGroupName = mg.name;
+    targets = mg.emails;
+  }
   const reply = currentReply();
   if (reply.type === 'poll') {
     if (!text) return toast('請輸入調查的標題說明', true);
@@ -745,7 +756,8 @@ async function sendMessage() {
   try { sendAt = scheduledAt(); } catch (e) { return toast(e.message, true); }
   if (/【[^】]*】/.test(text) && !confirm('訊息裡還有【】沒有填寫，確定要送出嗎？')) return;
   const priority = $('#c-priority').value;
-  const who = targetType === 'all' ? '全體' : targetType === 'groups' ? targets.join('、') : `${targets.length} 位指定人員`;
+  const who = targetType === 'all' ? '全體' : targetType === 'groups' ? targets.join('、')
+    : myGroupName ? `自訂群組「${myGroupName}」${targets.length} 人` : `${targets.length} 位指定人員`;
   if (priority === 'urgent' && !confirm(`確定以「即時通知」發送給 ${who}？\n即時通知會在所有對象電腦的螢幕最上層${sendAt ? '跳出（預約時間到時）' : '立即跳出'}（上課靜音時段也會跳出），請只用在需要幾分鐘內處理的事情。`)) return;
   if (sendAt && !confirm(`這則訊息會在 ${fullTime(sendAt)} 送出給 ${who}。\n時間到之前，可以在「我發送的」取消。確定預約嗎？`)) return;
 
@@ -757,7 +769,7 @@ async function sendMessage() {
   $('#c-status').textContent = attachments.length ? `上傳 ${attachments.length} 個附件並傳送中，請稍候…` : '傳送中…';
   try {
     const fileTokens = attachments.map((f) => f.token);
-    await run(() => window.api.send({ text, targetType, targets, priority, fileTokens, expiresAt, reply, sendAt }),
+    await run(() => window.api.send({ text, targetType: targetType === 'mygroup' ? 'users' : targetType, targets, priority, fileTokens, expiresAt, reply, sendAt }),
       (sendAt ? `已預約 ${fullTime(sendAt)} 發送給 ${who}` : `已發送給 ${who}`) + (expiresAt ? `（${fmtDeadline(expiresAt)} 截止）` : ''));
     attachments = [];
     renderAttachments();
@@ -1208,6 +1220,7 @@ $('#c-pick-shown').addEventListener('click', () => {
 window.api.onDirectory((r) => {   // 背景更新好了：換成新名單，已勾選的保留
   setDirectory(r);
   if (!$('#c-users-wrap').hidden) renderUserPick(); else renderPickCount();
+  if (typeof renderMyGroups === 'function') renderMyGroups();   // 名單變了：自訂群組的名字也更新
 });
 $('#btn-send').addEventListener('click', sendMessage);
 $('#btn-quit').addEventListener('click', () => {

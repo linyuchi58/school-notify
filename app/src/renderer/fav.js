@@ -23,6 +23,7 @@ function renderFav() {
     )) : [el('div', { class: 'fav-empty' }, q ? '找不到符合的常用訊息' : '還沒有常用訊息，按「＋ 新增」建立')]));
 
   renderWords();
+  if (typeof renderMyGroups === 'function') renderMyGroups();   // mygroups.js
 }
 
 /* ───────── 套用 ───────── */

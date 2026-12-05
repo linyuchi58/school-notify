@@ -151,6 +151,7 @@
               <label class="radio"><input type="radio" name="c-target" value="all" checked> 全體</label>
               <label class="radio"><input type="radio" name="c-target" value="groups"> 群組</label>
               <label class="radio"><input type="radio" name="c-target" value="users"> 指定人員</label>
+              <label class="radio" title="你自己建立的名單（只存在這台電腦）"><input type="radio" name="c-target" value="mygroup"> 自訂群組</label>
             </div>
             <div id="c-groups" class="chooser" hidden></div>
             <div id="c-users-wrap" class="chooser" hidden>
@@ -163,8 +164,18 @@
               <div class="pick-foot muted small">
                 <span id="c-pick-count"></span>
                 <span class="spacer"></span>
+                <button id="c-pick-to-group" class="btn small" title="把目前勾選的人存成自訂群組，或加入已有的自訂群組">＋ 將選取的人員加入自訂群組</button>
                 <span id="c-dir-time"></span>
                 <button id="c-dir-refresh" class="linkbtn dark" title="名單平常每 30 分鐘自動更新；剛加入的老師找不到時按這裡">🔄 立即更新名單</button>
+              </div>
+            </div>
+            <div id="c-mygroups-wrap" class="chooser" hidden>
+              <div id="c-mygroups" class="mg-chips"></div>
+              <div id="c-mg-members" class="user-pick"></div>
+              <div class="pick-foot muted small">
+                <span id="c-mg-count"></span>
+                <span class="spacer"></span>
+                <button id="c-mg-edit" class="linkbtn dark" hidden>✎ 管理這個群組</button>
               </div>
             </div>
           </div>
@@ -231,6 +242,14 @@
             <div id="word-tabs" class="word-tabs"></div>
             <div id="word-list" class="word-list"></div>
           </section>
+          <section class="fav-sec mg-sec" id="mygroups-sec" hidden>
+            <div class="fav-head">
+              <span>👥 自訂群組 <span id="mg-count" class="muted small"></span></span>
+              <span class="spacer"></span>
+              <button id="btn-mg-new" class="btn small" title="新增一個空的自訂群組，再勾選成員">＋ 新增</button>
+            </div>
+            <div id="mg-list" class="fav-list"></div>
+          </section>
           <div class="fav-foot muted small">
             點一下放進訊息（先選取訊息裡的【】會直接取代）・詞按右鍵刪除・頁籤按右鍵改名或刪除
             <span class="spacer"></span>
@@ -262,6 +281,26 @@
             <span class="spacer"></span>
             <button id="wd-cancel" class="btn">取消</button>
             <button id="wd-ok" class="btn primary">儲存</button>
+          </div>
+        </dialog>
+
+        <dialog id="mg-dialog" class="fav-dialog mg-dialog">
+          <h3 id="mg-title"></h3>
+          <div id="mg-hint" class="muted small"></div>
+          <input id="mg-name" list="mg-names" maxlength="20" placeholder="群組名稱，例如：低年級導師、校慶工作小組">
+          <datalist id="mg-names"></datalist>
+          <div id="mg-members-wrap" hidden>
+            <div class="pick-bar">
+              <input id="mg-search" type="search" placeholder="搜尋姓名或 email…">
+              <span id="mg-sel-count" class="muted small"></span>
+            </div>
+            <div id="mg-members" class="user-pick"></div>
+          </div>
+          <div class="row gap end">
+            <button id="mg-del" class="btn danger" hidden>刪除這個群組</button>
+            <span class="spacer"></span>
+            <button id="mg-cancel" class="btn">放棄</button>
+            <button id="mg-ok" class="btn primary">儲存</button>
           </div>
         </dialog>
 
@@ -406,5 +445,6 @@
   <script src="common.js"></script>
   <script src="app.js"></script>
   <script src="fav.js"></script>
+  <script src="mygroups.js"></script>
 </body>
 </html>

@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('api', {
   directory: () => call('directory'),
   refreshDirectory: () => call('directory:refresh'),
   saveWordTabs: (tabs) => call('fav:wordTabs', tabs),
+  saveMyGroups: (groups) => call('fav:myGroups', groups),
   restoreWordTabs: () => call('fav:restoreWordTabs'),
   adminUsers: () => call('admin:users'),
   adminUpdateUser: (u) => call('admin:updateUser', u),

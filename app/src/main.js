@@ -86,6 +86,7 @@ function snapshot() {
     templates: d.templates,
     lists: d.lists,
     wordTabs: d.wordTabs,
+    myGroups: d.myGroups,
     appVersion: app.getVersion(),
     newVersion: newerVersion()
   };
@@ -915,6 +916,21 @@ function registerIpc() {
         id: String(x.id || newId()), name: String(x.name || '未命名名單').slice(0, 40),
         targetType: x.targetType, targets: x.targets.map(String).slice(0, 500), pinned: !!x.pinned
       }));
+    store.save();
+    broadcast();
+  });
+  handle('fav:myGroups', (groups) => {
+    if (!Array.isArray(groups) || groups.length > 50) throw new Error('自訂群組最多 50 個');
+    const seen = new Set();
+    store.data.myGroups = groups
+      .filter((g) => g && typeof g.name === 'string' && g.name.trim())
+      .map((g) => ({
+        id: String(g.id || newId()),
+        name: g.name.trim().slice(0, 20),
+        members: Array.from(new Set((Array.isArray(g.members) ? g.members : [])
+          .map((e) => String(e).trim().toLowerCase()).filter((e) => /^[^@\s]+@[^@\s]+$/.test(e)))).slice(0, 500)
+      }))
+      .filter((g) => !seen.has(g.name) && seen.add(g.name));
     store.save();
     broadcast();
   });

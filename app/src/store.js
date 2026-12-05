@@ -92,6 +92,8 @@ class Store {
       lists: Array.isArray(d.lists) ? d.lists : [],
       // 常用詞（教師、學生、地點、班級等頁籤）：點一下放進訊息
       wordTabs: Array.isArray(d.wordTabs) ? d.wordTabs : builtinWordTabs(),
+      // 自訂群組（老師自己的名單，只存在這台電腦）：[{ id, name, members: [email] }]
+      myGroups: Array.isArray(d.myGroups) ? d.myGroups : [],
       // 全校名單快取：{ at, users }，背景每 30 分鐘更新
       directory: d.directory || null
     };

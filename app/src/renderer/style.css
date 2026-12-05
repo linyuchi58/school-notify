@@ -458,3 +458,22 @@ button.file-chip:disabled { opacity: .6; cursor: wait; }
 .msg.scheduled { border-style: dashed; opacity: .92; }
 .ack-cols.many { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
 .ack-col.seen .ack-head { color: #6b7280; }
+
+/* ───── v0.18.0：自訂群組 ───── */
+.fav-sec.mg-sec { flex: 0 1 auto; max-height: 34%; min-height: 70px; border-top: 1px solid #3a4757; }
+.mg-row .fav-text { display: flex; align-items: center; gap: 8px; }
+.mg-n { margin-left: auto; color: #8a99ab; font-size: 12px; white-space: nowrap; }
+.mg-row.on { background: #2f4d70; }
+.mg-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mg-chip { border: 1px solid var(--line); background: #fff; border-radius: 16px; padding: 4px 14px; cursor: pointer; font-size: 14px; font-family: inherit; }
+.mg-chip small { color: var(--muted); }
+.mg-chip:hover { border-color: #9cc2ec; }
+.mg-chip.on { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 700; }
+.mg-chip.on small { color: #dbe9ff; }
+.mg-empty { padding: 6px 2px; }
+#c-mg-members { margin-top: 8px; }
+.pick-name.gone { opacity: .45; text-decoration: line-through; cursor: default; }
+.mg-dialog { width: min(760px, 92vw); }
+.mg-dialog .user-pick { max-height: 320px; }
+.mg-dialog .pick-name input { width: auto; margin: 0; }
+.mg-dialog .pick-bar input[type=search] { margin-bottom: 0; }

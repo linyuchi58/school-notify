@@ -1,6 +1,6 @@
 # 交接狀態
 
-最後更新：2026-12-04　目前版本：v0.17.0（v0.16.0、v0.17.0 未發佈；後台 Code.gs 需要更新）。v0.15.7 已於 15:24 發佈。✔ v0.15.5 已於 2026-12-04 14:49 發佈到 GitHub Releases。v0.15.2 已發佈到 GitHub Releases；v0.15.3 已 commit／tag 但安裝檔與 Release 沒做出來（原因不明）；v0.15.4 發佈時 git push 被誤判失敗（沒有 Release）；v0.15.5 待發佈。⚠ v0.15.2 修正「黃色大畫面蓋住整個螢幕」，請盡快發佈。v0.10.0 已有 tag 與安裝檔，請到 GitHub Releases 確認是否已發佈
+最後更新：2026-12-04　目前版本：v0.18.0（未發佈；不需要更新後台）。✔ v0.17.0 已於 2026-12-04 22:02 發佈。v0.15.7 已於 15:24 發佈。✔ v0.15.5 已於 2026-12-04 14:49 發佈到 GitHub Releases。v0.15.2 已發佈到 GitHub Releases；v0.15.3 已 commit／tag 但安裝檔與 Release 沒做出來（原因不明）；v0.15.4 發佈時 git push 被誤判失敗（沒有 Release）；v0.15.5 待發佈。⚠ v0.15.2 修正「黃色大畫面蓋住整個螢幕」，請盡快發佈。v0.10.0 已有 tag 與安裝檔，請到 GitHub Releases 確認是否已發佈
 
 ## 專案概要
 「校園飛鴿」= 校園訊息通知桌面程式（Electron），後台是 Google Apps Script 搭配 Google 試算表。
@@ -26,6 +26,7 @@
 - v0.7.0 新版本檢查與更新提醒視窗（後台 Config 或 GitHub Releases；引導先從系統匣結束程式再安裝）
 - v0.7.1 「發佈新版.cmd」一鍵發佈到 GitHub Releases（publish.ps1）
 - v0.7.2 中文下載頁 docs/index.html（GitHub Pages：https://linyuchi58.github.io/school-notify/）
+- v0.18.0 自訂群組（mygroups.js；store.data.myGroups；發送時以 targetType users 送出）。瀏覽器模擬測試通過
 - v0.17.0 回覆按鈕（知道囉／馬上到／下課後處理；要／不要／電話討論）、選項調查模式、我發送的回覆統計與依選項名單、預約發送（可取消）。瀏覽器模擬與後台模擬試算表測試通過，尚未在 Windows 實測
 - v0.16.0 刪除使用者、管理頁分頁（含新的「系統設定」：自訂程式名稱與圖示，全校同步）、訊息框常用符號列、左下角版本號（有新版閃爍）與開發者署名。已在瀏覽器模擬確認畫面；系統匣自訂圖示與紅點尚未在 Windows 實測
 - v0.15.7 修正有未讀時每 10 秒出現視窗縮小動畫（updateTaskbar 排除已縮小的視窗）
@@ -78,6 +79,7 @@
 - [ ] 下次改程式：先把 VERSION 與 app/package.json 加一號，再雙擊「發佈新版.cmd」
 
 ## 已知問題／注意事項
+- 自訂群組只存在本機（換電腦不會跟著走，也不會同步到後台）；若之後要跨電腦同步，需要在後台新增個人設定的儲存。
 - 回覆：store.state[id].answer 記本機選的回覆，pendingAcks 有它就會連同 answers 送出；預設類型（ack）點卡片看過＝已讀但沒有 answer（統計顯示「看過，沒有點選」）。
 - 預約發送：createdAt＝預約時間；後台 poll_ 不回傳 createdAt 在未來的訊息；checkScheduledDue_ 用 nextDue 在時間到時 bumpVersion_。取消預約＝forceDelete。
 - 自訂圖示存在 Config 的 appLogo（data URL，上限 40000 字）；nativeImage 只支援 PNG／JPEG，所以桌面端只會上傳這兩種。
