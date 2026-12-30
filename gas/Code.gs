@@ -294,7 +294,7 @@ function setExt_(user, ext) {
     if (!u) throw new Error('找不到使用者');
     var sh = sheet_(SHEET.users);
     if (sh.getRange(1, 9).getValue() !== 'ext') sh.getRange(1, 9).setValue('ext').setFontWeight('bold');
-    sh.getRange(u.row, 9).setValue(ext);
+    sh.getRange(u.row, 9).setValue(asText_(ext));
     audit_(user.email, 'setExt', ext);
     clearCaches_();
   } finally {
@@ -570,8 +570,8 @@ function send_(user, req) {
   try {
     var msh = sheet_(SHEET.messages);
     addMissingHeaders_(msh, MSG_HEADERS);
-    msh.appendRow([id, new Date(base), user.email, user.name, text, targetType,
-      targets.join(','), priority, false, '', '', files.length ? JSON.stringify(files) : '', user.ext || '',
+    msh.appendRow([id, new Date(base), user.email, asText_(user.name), asText_(text), targetType,
+      asText_(targets.join(',')), priority, false, '', '', files.length ? JSON.stringify(files) : '', asText_(user.ext),
       '', expiresAt ? new Date(expiresAt) : '', '', '', reply.type === 'ack' ? '' : JSON.stringify(reply), new Date(now)]);
     files.forEach(function (f) { markFileSent_(f.id, id); });
     audit_(user.email, scheduled ? 'schedule' : 'send', id + ' → ' + targetType + ':' + targets.join(',') +
@@ -686,7 +686,7 @@ function ack_(user, ids, answers) {
         return;
       }
       done[id] = ans;
-      rows.push([id, user.email, now, ans]);
+      rows.push([id, user.email, now, asText_(ans)]);
     });
     if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, 4).setValues(rows);
     var changed = Object.keys(changes);
@@ -695,7 +695,7 @@ function ack_(user, ids, answers) {
       for (var i = 1; i < values.length; i++) {
         var mid = String(values[i][0]);
         if (changes.hasOwnProperty(mid) && String(values[i][1]).toLowerCase() === user.email) {
-          sh.getRange(i + 1, 3, 1, 2).setValues([[now, changes[mid]]]);
+          sh.getRange(i + 1, 3, 1, 2).setValues([[now, asText_(changes[mid])]]);
         }
       }
     }
@@ -876,7 +876,7 @@ function cleanupMessages_() {
     removed = values.length - 1 - keep.length;
     if (!removed) return;
     sh.getRange(2, 1, values.length - 1, width).clearContent();
-    if (keep.length) sh.getRange(2, 1, keep.length, width).setValues(keep);
+    if (keep.length) sh.getRange(2, 1, keep.length, width).setValues(keep.map(keepText_));
     // 刪掉多出來的空白列，讓工作表變小（保留 50 列空白）
     var extra = sh.getMaxRows() - (keep.length + 1) - 50;
     if (extra > 0) sh.deleteRows(keep.length + 52, extra);
@@ -905,7 +905,7 @@ function cleanupAcks_() {
     if (keep.length === values.length - 1) return;
     var width = values[0].length;
     sh.getRange(2, 1, values.length - 1, width).clearContent();
-    if (keep.length) sh.getRange(2, 1, keep.length, width).setValues(keep);
+    if (keep.length) sh.getRange(2, 1, keep.length, width).setValues(keep.map(keepText_));
     CacheService.getScriptCache().remove('acks');
   } finally {
     lock.releaseLock();
@@ -995,13 +995,16 @@ function download_(user, req) {
 function cleanupFiles() {
   var keepMs = fileDays_() * 86400000;
   var now = Date.now();
+  // 保留天數從「訊息的時間」起算：預約發送的附件，在訊息送出前與送出後的保留期間內都不能刪
+  var msgTime = {};
+  readMessages_().forEach(function (m) { msgTime[m.id] = m.createdAt; });
   var it = filesFolder_().getFiles();
   var n = 0;
   while (it.hasNext()) {
     var f = it.next();
     var meta = {};
     try { meta = JSON.parse(f.getDescription() || '{}'); } catch (e) { /* 視為未送出 */ }
-    var age = now - f.getDateCreated().getTime();
+    var age = now - Math.max(f.getDateCreated().getTime(), msgTime[meta.msgId] || 0);
     if (age > keepMs || (!meta.msgId && age > 86400000)) { f.setTrashed(true); n++; }
   }
   if (n) audit_('system', 'cleanupFiles', '移到垃圾桶 ' + n + ' 個附件');
@@ -1112,6 +1115,21 @@ function addMissingHeaders_(sh, headers) {
   headers.forEach(function (h, i) {
     if (!cur[i]) sh.getRange(1, i + 1).setValue(h).setFontWeight('bold');
   });
+}
+
+/**
+ * 寫進試算表的文字前面加上 '，試算表才會原樣保存。
+ * 不加的話「12/25」「10:30」會被改成日期時間、「=…」會變成公式、「012」會變成 12。
+ * 讀出來的內容不會有這個 '。
+ */
+function asText_(s) {
+  s = String(s == null ? '' : s);
+  return s ? "'" + s : '';
+}
+
+/** 整列重新寫回時用：文字維持文字，日期、數字、是否值不變 */
+function keepText_(row) {
+  return row.map(function (v) { return typeof v === 'string' ? asText_(v) : v; });
 }
 
 function trim_(s) { return String(s).trim(); }

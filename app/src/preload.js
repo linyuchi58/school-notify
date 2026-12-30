@@ -48,6 +48,8 @@ contextBridge.exposeInMainWorld('api', {
   adminUsers: () => call('admin:users'),
   adminUpdateUser: (u) => call('admin:updateUser', u),
   adminDeleteUser: (email) => call('admin:deleteUser', email),
+  pendingApprove: (email, role) => call('pending:approve', email, role),
+  pendingAction: (action) => call('pending:action', action),
   setBranding: (b) => call('admin:setBranding', b),
   adminMessages: () => call('admin:messages'),
   mySent: () => call('msg:mySent'),
@@ -70,5 +72,6 @@ contextBridge.exposeInMainWorld('api', {
   onSound: listen('sound'),
   onViewer: listen('viewer'),
   onUpdate: listen('update'),
-  onDirectory: listen('directory')
+  onDirectory: listen('directory'),
+  onPending: listen('pending')
 });

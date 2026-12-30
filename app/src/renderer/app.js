@@ -1367,5 +1367,13 @@ $('#a-search').addEventListener('input', renderAdminUsers);
 $('#a-filter').addEventListener('change', renderAdminUsers);
 
 window.api.onState(render);
-window.api.onGoto((tab) => { if (S && S.user && S.user.status === 'active') gotoTab(tab); });
+window.api.onGoto((tab) => {
+  if (!(S && S.user && S.user.status === 'active')) return;
+  if (tab !== 'admin-users') return gotoTab(tab);
+  // 從「等待審核」對話框過來：直接開使用者名單，並清掉篩選，確保看得到待審核的人
+  $('#a-search').value = '';
+  $('#a-filter').value = '';
+  $('.subtab[data-sub="users"]').click();
+  gotoTab('admin');
+});
 window.api.getState().then(render);

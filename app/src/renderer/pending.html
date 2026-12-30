@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+  <title>有新使用者等待審核</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    body { padding: 20px 22px; display: flex; flex-direction: column; gap: 14px; }
+    .top { display: flex; align-items: center; gap: 14px; }
+    .top .big { font-size: 38px; }
+    .top h1 { margin: 0 0 3px; font-size: 20px; }
+    #list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+    .person { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+    .who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .who b { font-size: 16px; }
+    .person select { padding: 5px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+    .actions { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+    #err { color: var(--urgent); font-size: 13.5px; }
+    #done { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 19px; }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <div class="big">🙋</div>
+    <div>
+      <h1 id="title">有新使用者等待審核</h1>
+      <div class="muted small">核准後，對方才能開始收發訊息。不認識的人請不要核准。</div>
+    </div>
+  </div>
+  <div id="list"></div>
+  <div id="done" hidden>✔ 都處理完了</div>
+  <div id="err" hidden></div>
+  <div class="actions">
+    <button id="btn-admin" class="btn" title="可以設定群組、刪除或停用帳號">前往管理頁（設定群組、刪除）</button>
+    <button id="btn-later" class="btn ghost">1 小時後再提醒</button>
+  </div>
+  <script src="common.js"></script>
+  <script src="pending.js"></script>
+</body>
+</html>

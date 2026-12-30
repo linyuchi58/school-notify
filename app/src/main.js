@@ -7,6 +7,7 @@ const { Api } = require('./api');
 const { Store, isQuiet, isExpired } = require('./store');
 const { builtinTemplates, builtinWordTabs } = require('./templates');
 const { Updater, cmpVersion } = require('./updater');
+const { PendingWatcher } = require('./pending');
 
 const ASSETS = path.join(__dirname, '..', 'assets');
 const RENDERER = path.join(__dirname, 'renderer');
@@ -20,6 +21,7 @@ let popupQueue = [];
 let popupHideTimer = null;
 let quitting = false;
 let updater = null, updateWin = null;
+let pendingWatcher = null, pendingWin = null;
 
 /* 全校名單（指定人員用）：背景每 30 分鐘更新一次，存在本機，打開發送頁時不用等 */
 const DIR_REFRESH_MS = 30 * 60000;
@@ -131,6 +133,7 @@ async function pollOnce(full = false) {
     if (res.changed) {
       store.merge(res, d.account);
       d.version = res.version;
+      if (pendingWatcher) pendingWatcher.markDirty();   // 有人新登入時後台會換版本號，重新確認待審核名單
     } else {
       store.pruneOld(); // 程式連續開好幾天時，超過 3 天的訊息也會自動移除
     }
@@ -200,6 +203,7 @@ function evaluate() {
   if (popupQueue.some((id) => isExpired(d.messages[id]))) showPopup(false);
   lockAlertTick(newWhileLocked);
   broadcast();
+  if (pendingWatcher) pendingWatcher.tick();
 }
 
 /* ───────────────────────── 螢幕鎖定時的聲音提醒 ───────────────────────── */
@@ -408,7 +412,7 @@ function applyBranding() {
   lastBrandApplied = key;
   const logo = brandLogo();
   const icon = logo ? logo.resize({ width: 64, height: 64, quality: 'best' }) : nativeImage.createFromPath(path.join(ASSETS, 'icon.png'));
-  for (const w of [mainWin, updateWin]) if (w && !w.isDestroyed()) w.setIcon(icon);
+  for (const w of [mainWin, updateWin, pendingWin]) if (w && !w.isDestroyed()) w.setIcon(icon);
   lastBadge = -1;   // 讓工作列標題重新套用新名稱
   if (mainWin && !mainWin.isDestroyed() && !(store && store.unreadIds().length)) mainWin.setTitle(appTitle());
 }
@@ -782,6 +786,7 @@ function registerIpc() {
     popupQueue = [];
     hidePopup();
     broadcast();
+    if (pendingWatcher) pendingWatcher.tick();   // 登出：關閉待審核對話框
   });
 
   handle('poll:now', () => pollOnce(true));
@@ -995,9 +1000,24 @@ function registerIpc() {
     return { users, at: store.data.directory.at };
   });
   handle('admin:users', async () => (await api.call('adminListUsers')).users);
-  handle('admin:updateUser', async (user) => { await api.call('adminUpdateUser', { user }); });
+  handle('admin:updateUser', async (user) => { await api.call('adminUpdateUser', { user }); recheckPending(); });
   handle('admin:deleteUser', async (email) => {
     try { await api.call('adminDeleteUser', { email }); } catch (e) { throw backendTooOld(e, 'v0.16.0'); }
+    recheckPending();
+  });
+  handle('pending:approve', async (email, role) => {
+    if (!['reader', 'poster', 'admin'].includes(role)) throw new Error('角色不正確');
+    // 先確認最新狀態：可能已被其他管理者處理，不要蓋掉他設定的角色或群組
+    const u = (await api.call('adminListUsers')).users.find((x) => x.email === email);
+    if (u && u.status === 'pending') {
+      await api.call('adminUpdateUser', { user: { email, name: u.name, role, groups: u.groups, status: 'active' } });
+    }
+    pendingWatcher.dropUser(email);
+    recheckPending();
+  });
+  handle('pending:action', (action) => {
+    if (pendingWin && !pendingWin.isDestroyed()) pendingWin.close();   // 關閉時會設定 1 小時後再提醒
+    if (action === 'admin') openMain('admin-users');
   });
   handle('admin:setBranding', async (branding) => {
     try { await api.call('setBranding', { branding }); } catch (e) { throw backendTooOld(e, 'v0.16.0'); }
@@ -1195,6 +1215,79 @@ async function manualUpdateCheck() {
   return r;
 }
 
+/* ───────────────────────── 新使用者等待審核（只有管理者） ───────────────────────── */
+
+function setupPendingWatcher() {
+  pendingWatcher = new PendingWatcher({
+    fetchUsers: async () => (await api.call('adminListUsers')).users || [],
+    adminEmail: () => {
+      const u = auth.isSignedIn() && store.data.user;
+      return u && u.status === 'active' && u.role === 'admin' ? u.email : '';
+    },
+    // 靜音時段（上課投影中）與螢幕鎖定時先不跳，結束後再跳
+    canShow: () => !isQuiet(store.data.settings.quietRanges) && !isLocked(),
+    isOpen: () => !!(pendingWin && !pendingWin.isDestroyed()),
+    show: showPendingWindow,
+    update: updatePendingWindow,
+    close: () => { if (pendingWin && !pendingWin.isDestroyed()) pendingWin.destroy(); }
+  });
+}
+
+/** 名單可能有變：馬上重新確認 */
+function recheckPending() {
+  if (!pendingWatcher) return;
+  pendingWatcher.markDirty();
+  pendingWatcher.tick();
+}
+
+function sendPending(users) {
+  const win = pendingWin;
+  const send = () => { if (!win.isDestroyed()) win.webContents.send('pending', { users }); };
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send); else send();
+}
+
+function updatePendingWindow(users) {
+  sendPending(users);
+  if (users.length) return;
+  // 全部處理完：顯示「都處理完了」1.5 秒後自動關閉（這段時間又有新的人就不關）
+  const win = pendingWin;
+  setTimeout(() => { if (!win.isDestroyed() && !pendingWatcher.users.length) win.close(); }, 1500);
+}
+
+function showPendingWindow(users, isNew) {
+  if (!pendingWin || pendingWin.isDestroyed()) {
+    const wa = screen.getPrimaryDisplay().workArea;
+    const logo = brandLogo();
+    pendingWin = new BrowserWindow({
+      width: Math.min(600, wa.width - 40),
+      height: Math.min(260 + Math.min(users.length, 5) * 70, wa.height - 40),
+      minWidth: 460,
+      minHeight: 280,
+      show: false,
+      center: true,
+      maximizable: false,
+      fullscreenable: false,
+      alwaysOnTop: true,
+      title: `${appTitle()} — 有新使用者等待審核`,
+      icon: logo ? logo.resize({ width: 64, height: 64, quality: 'best' }) : path.join(ASSETS, 'icon.png'),
+      autoHideMenuBar: true,
+      webPreferences: { preload: PRELOAD, contextIsolation: true, sandbox: true }
+    });
+    pendingWin.on('page-title-updated', (e) => e.preventDefault());
+    pendingWin.on('close', () => pendingWatcher.snooze());
+    pendingWin.loadFile(path.join(RENDERER, 'pending.html'));
+    lockNavigation(pendingWin);
+  }
+  sendPending(users);
+  if (pendingWin.isMinimized()) pendingWin.restore();
+  // 用 showInactive：跳到最上層但不搶走鍵盤，避免正在打字時誤按到按鈕
+  pendingWin.showInactive();
+  pendingWin.moveTop();
+  pendingWin.flashFrame(true);
+  pendingWin.once('focus', () => { if (pendingWin && !pendingWin.isDestroyed()) pendingWin.flashFrame(false); });
+  if (isNew && store.data.settings.sound) playSound({ kind: 'beep', urgent: false });
+}
+
 /* ───────────────────────── 啟動 ───────────────────────── */
 
 // 讓通知卡片不需要使用者先點擊就能發出提示音
@@ -1225,6 +1318,7 @@ if (!app.requestSingleInstanceLock()) {
     applyTrayMode();
     applyAutoStart();
     setupAutoUpdate();
+    setupPendingWatcher();
 
     const needsAttention = !auth.isSignedIn() || !store.data.user || store.data.user.status !== 'active';
     if (needsAttention) mainWin.once('ready-to-show', () => mainWin.show());
